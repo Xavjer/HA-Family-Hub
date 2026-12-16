@@ -430,7 +430,10 @@
       "delete_scope_title": "Delete which events?",
       "saved_untick": "Untick all",
       "saved_rule": "On every event called “%name%”",
-      "saved_stop": "Stop"
+      "saved_stop": "Stop",
+      "start_label": "Start",
+      "end_label": "End",
+      "end_before_start": "The end can't be before the start."
     },
     "more_menu_tpl": {
       "blank_name": "Blank",

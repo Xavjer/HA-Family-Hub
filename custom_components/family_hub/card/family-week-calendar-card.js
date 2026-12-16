@@ -7153,6 +7153,8 @@ instead of the usual stacked field layout. */
 .event-info-edit-content input[type="text"], .event-info-edit-content input[type="date"], .event-info-edit-content input[type="time"], .event-info-edit-content textarea { box-sizing: border-box; width: 100%; font-size: 14px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--fc-border); background: var(--fc-card); color: var(--fc-text); font-family: inherit; }
 .event-info-edit-when-row { display: flex; gap: 8px; }
 .event-info-edit-when-row input { flex: 1 1 auto; min-width: 0; }
+.event-info-edit-when-label { flex: 0 0 auto; min-width: 44px; align-self: center; font-size: 13px; font-weight: 700; color: var(--fc-text-secondary); }
+.event-info-edit-allday-row .size-btn { min-height: 36px; font-size: 13px; }
 .event-info-edit-actions { display: flex; gap: 8px; margin-top: 2px; }
 .event-info-edit-save-btn { min-height: 40px; padding: 6px 14px; border-radius: 10px; border: none; background: var(--fc-accent); color: var(--fc-accent-text); font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: var(--fc-shadow); }
 .event-info-edit-save-btn:disabled { opacity: 0.6; cursor: default; }
@@ -24355,14 +24357,21 @@ const calDot = (entity) => { const p = calOf(entity); return `<span class="event
 const calRow = moveTargets.length
 ? `<div class="event-info-edit-cal-row"><span class="event-info-edit-cal-label">${this._t("event_info.calendar_label", "Calendar")}</span><button type="button" class="event-info-edit-cal-btn" title="${__fhEsc(this._t("event_info.move_tap", "Tap to move it to another calendar"))}">${calDot(detail.calendarEntity)}<span class="event-info-edit-cal-name">${__fhEsc(calName(detail.calendarEntity))}</span> <span class="event-info-edit-cal-chev">&#9662;</span></button></div><div class="remind-hint event-info-edit-move-hint" hidden></div>`
 : "";
-const fmtTimeInput = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-const allDay = !!detail.allDay;
 content.innerHTML = `
 <input type="text" class="event-info-edit-title" maxlength="120" placeholder="${this._t("add_event.title_placeholder", "Title")}" />
+<div class="size-btn-row event-info-edit-allday-row">
+<button type="button" class="size-btn event-info-edit-allday-btn" data-value="off">${this._t("add_event.timed", "Timed")}</button>
+<button type="button" class="size-btn event-info-edit-allday-btn" data-value="on">${this._t("add_event.allday", "All day")}</button>
+</div>
 <div class="event-info-edit-when-row">
+<span class="event-info-edit-when-label">${this._t("event_info.start_label", "Start")}</span>
 <input type="date" class="event-info-edit-date" />
-${allDay ? "" : '<input type="time" class="hour-select event-info-edit-start-time" />'}
-${allDay ? "" : '<input type="time" class="hour-select event-info-edit-end-time" />'}
+<input type="time" class="hour-select event-info-edit-start-time" />
+</div>
+<div class="event-info-edit-when-row">
+<span class="event-info-edit-when-label">${this._t("event_info.end_label", "End")}</span>
+<input type="date" class="event-info-edit-end-date" />
+<input type="time" class="hour-select event-info-edit-end-time" />
 </div>
 <input type="text" class="event-info-edit-location" maxlength="120" placeholder="${this._t("add_event.location_placeholder", "Location (optional)")}" />
 <textarea class="event-info-edit-description"${this._isDiscreetMode() ? " hidden" : ""} rows="3" maxlength="4000" placeholder="${__fhT("text.optional_details", "Optional details", null, "h")}"></textarea>
@@ -24375,11 +24384,7 @@ ${canDuplicate ? `<button type="button" class="event-info-edit-dup-btn${mode ===
 <span class="event-info-edit-status"></span>
 `;
 content.querySelector(".event-info-edit-title").value = detail.summary || "";
-content.querySelector(".event-info-edit-date").value = this._dateKey(detail.start);
-if (!allDay) {
-content.querySelector(".event-info-edit-start-time").value = fmtTimeInput(detail.start);
-content.querySelector(".event-info-edit-end-time").value = fmtTimeInput(detail.end);
-}
+this._initEventFormWhen(content, detail);
 content.querySelector(".event-info-edit-location").value = detail.location || "";
 // 2026.11.1: the description can be edited too - shown without Family Hub's hidden reminder/category markers, which are kept on save
 content.querySelector(".event-info-edit-description").value = typeof detail.rawDescription === "string" ? this._parseReminderMarker(detail.rawDescription).clean : (detail.description || "");
@@ -24435,33 +24440,16 @@ this._duplicateEventFromForm(content, detail, dupBtn, statusEl, when);
 const saveBtn = content.querySelector(".event-info-edit-save-btn");
 if (saveBtn) saveBtn.addEventListener("click", async () => {
 const title = content.querySelector(".event-info-edit-title").value.trim();
-const dateVal = content.querySelector(".event-info-edit-date").value;
-if (!title || !dateVal) return;
-const eventFields = { summary: title };
+if (!title) return;
+const when = this._eventFormWhenFields(content);
+if (when.error) {
+if (statusEl) statusEl.textContent = when.error;
+return;
+}
+const eventFields = { summary: title, ...when.fields };
 const locationVal = content.querySelector(".event-info-edit-location").value.trim();
 if (locationVal) eventFields.location = locationVal;
 eventFields.description = this._eventDescriptionForSave(content.querySelector(".event-info-edit-description").value, detail);
-// The form only has one date, so keep the event's own length in days: without this a multi-day event was cut to a single day on every save
-const spanDays = this._eventDaySpan(detail);
-if (allDay) {
-const endDate = new Date(`${dateVal}T00:00:00`);
-endDate.setDate(endDate.getDate() + Math.max(1, spanDays));
-eventFields.start_date = dateVal;
-eventFields.end_date = this._dateKey(endDate);
-} else {
-const startTimeVal = content.querySelector(".event-info-edit-start-time").value;
-const endTimeVal = content.querySelector(".event-info-edit-end-time").value;
-if (!startTimeVal || !endTimeVal) return;
-eventFields.start_date_time = `${dateVal}T${startTimeVal}:00`;
-const endDay = new Date(`${dateVal}T00:00:00`);
-if (spanDays > 0) {
-endDay.setDate(endDay.getDate() + spanDays);
-} else if (endTimeVal <= startTimeVal) {
-// An end time earlier than the start time on the same date picker means the event actually runs past midnight
-endDay.setDate(endDay.getDate() + 1);
-}
-eventFields.end_date_time = `${this._dateKey(endDay)}T${endTimeVal}:00`;
-}
 // 2026.11.2: another calendar was picked - move it (with these edits) instead of saving it where it is
 if (this.__eventMoveTo && this.__eventMoveTo !== detail.calendarEntity) {
 await this._moveEventFromForm(detail, eventFields, this.__eventMoveTo, saveBtn, statusEl);
@@ -24518,6 +24506,75 @@ if (!detail || !detail.start || !detail.end) return detail && detail.allDay ? 1 
 const days = Math.round((new Date(detail.end).setHours(0, 0, 0, 0) - new Date(detail.start).setHours(0, 0, 0, 0)) / 86400000);
 return Number.isFinite(days) && days > 0 ? days : 0;
 }
+// Fills the edit form's Timed/All day switch, start and end from the event. The end date shown is the last day the event
+// is on (an all-day event's stored end is the day after). Changing the start date moves the end date along, so the event
+// keeps its length unless the end is changed too.
+_initEventFormWhen(content, detail) {
+const two = (n) => String(n).padStart(2, "0");
+const hm = (d) => `${two(d.getHours())}:${two(d.getMinutes())}`;
+const startDateEl = content.querySelector(".event-info-edit-date");
+const endDateEl = content.querySelector(".event-info-edit-end-date");
+const startTimeEl = content.querySelector(".event-info-edit-start-time");
+const endTimeEl = content.querySelector(".event-info-edit-end-time");
+if (!startDateEl || !endDateEl) return;
+const start = detail.start ? new Date(detail.start) : new Date();
+const lastDay = new Date(start);
+const span = this._eventDaySpan(detail);
+lastDay.setDate(lastDay.getDate() + (detail.allDay ? Math.max(1, span) - 1 : span));
+startDateEl.value = this._dateKey(start);
+endDateEl.value = this._dateKey(lastDay);
+if (detail.allDay || !detail.end) {
+startTimeEl.value = "09:00";
+endTimeEl.value = "10:00";
+} else {
+startTimeEl.value = hm(start);
+endTimeEl.value = hm(new Date(detail.end));
+}
+const setAllDay = (on) => {
+content.dataset.allDay = on ? "1" : "0";
+content.querySelectorAll(".event-info-edit-allday-btn").forEach((b) => b.classList.toggle("active", (b.dataset.value === "on") === on));
+startTimeEl.style.display = on ? "none" : "";
+endTimeEl.style.display = on ? "none" : "";
+};
+setAllDay(!!detail.allDay);
+content.querySelectorAll(".event-info-edit-allday-btn").forEach((b) => b.addEventListener("click", () => setAllDay(b.dataset.value === "on")));
+let prevStart = startDateEl.value;
+startDateEl.addEventListener("change", () => {
+const next = startDateEl.value;
+if (prevStart && next && endDateEl.value) {
+const delta = Math.round((new Date(`${next}T00:00:00`) - new Date(`${prevStart}T00:00:00`)) / 86400000);
+const end = new Date(`${endDateEl.value}T00:00:00`);
+end.setDate(end.getDate() + delta);
+endDateEl.value = this._dateKey(end);
+}
+prevStart = next;
+});
+}
+// Reads the edit form's Timed/All day switch, start and end into calendar fields ({start_date, end_date} or
+// {start_date_time, end_date_time}), or {error} when they don't make an event
+_eventFormWhenFields(content) {
+const allDay = content.dataset.allDay === "1";
+const startDate = content.querySelector(".event-info-edit-date").value;
+const endDateInput = content.querySelector(".event-info-edit-end-date");
+let endDate = (endDateInput && endDateInput.value) || startDate;
+if (!startDate) return { error: this._t("event_info.duplicate_need", "Give it a title and a date.") };
+if (endDate < startDate) return { error: this._t("event_info.end_before_start", "The end can't be before the start.") };
+if (allDay) {
+const end = new Date(`${endDate}T00:00:00`);
+end.setDate(end.getDate() + 1);
+return { allDay, fields: { start_date: startDate, end_date: this._dateKey(end) } };
+}
+const startTime = content.querySelector(".event-info-edit-start-time").value;
+const endTime = content.querySelector(".event-info-edit-end-time").value;
+if (!startTime || !endTime) return { error: this._t("event_info.duplicate_need_time", "Pick a start and end time.") };
+if (endDate === startDate && endTime <= startTime) {
+// An end time earlier than the start time on the same day means the event actually runs past midnight
+const next = new Date(`${startDate}T00:00:00`);
+next.setDate(next.getDate() + 1);
+endDate = this._dateKey(next);
+}
+return { allDay, fields: { start_date_time: `${startDate}T${startTime}:00`, end_date_time: `${endDate}T${endTime}:00` } };
+}
 async _duplicateEventFromForm(content, detail, dupBtn, statusEl, when) {
 const title = content.querySelector(".event-info-edit-title").value.trim();
 const dateVal = when ? when.date : content.querySelector(".event-info-edit-date").value;
@@ -24531,7 +24588,14 @@ if (locationVal) data.location = locationVal;
 const descBox = content.querySelector(".event-info-edit-description");
 const desc = (descBox ? descBox.value : (detail.description || "")).trim();
 if (desc) data.description = desc;
-if (detail.allDay) {
+if (!when) {
+const formWhen = this._eventFormWhenFields(content);
+if (formWhen.error) {
+if (statusEl) statusEl.textContent = formWhen.error;
+return;
+}
+Object.assign(data, formWhen.fields);
+} else if (detail.allDay) {
 const startDay = new Date(`${dateVal}T00:00:00`);
 const days = Math.max(1, Math.round((new Date(detail.end).setHours(0, 0, 0, 0) - new Date(detail.start).setHours(0, 0, 0, 0)) / 86400000) || 1);
 const endDay = new Date(startDay);

@@ -430,7 +430,10 @@
       "delete_scope_title": "Welche Termine löschen?",
       "saved_untick": "Alle Haken entfernen",
       "saved_rule": "Bei jedem Termin namens „%name%“",
-      "saved_stop": "Beenden"
+      "saved_stop": "Beenden",
+      "start_label": "Beginn",
+      "end_label": "Ende",
+      "end_before_start": "Das Ende kann nicht vor dem Beginn liegen."
     },
     "more_menu_tpl": {
       "blank_name": "Leer",
