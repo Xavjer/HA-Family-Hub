@@ -5767,6 +5767,15 @@ backdrop-filter: blur(var(--fc-glass-blur, 0px));
 .grid.mode-week { display: flex; flex-direction: column; gap: 24px; }
 .week-row { display: flex; gap: 8px; flex: 1 1 0; min-height: 0; }
 .week-row .day-col { flex: 1 1 0; }
+.week-row { position: relative; }
+.span-lanes { flex: 0 0 auto; height: 0; }
+.span-layer { position: absolute; inset: 0; pointer-events: none; z-index: 8; }
+.week-row .span-layer .span-bar { position: absolute; pointer-events: auto; box-sizing: border-box; height: 20px; margin: 0; display: flex; align-items: center; white-space: nowrap; overflow: hidden; }
+.span-bar .span-bar-label { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.span-bar .span-bar-time { font-weight: 600; opacity: 0.85; }
+.span-bar.span-cont-prev { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.span-bar.span-cont-next { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.span-placed { display: none !important; }
 .week-summary { flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; cursor: pointer; background: var(--fc-card); border: 1px dashed var(--fc-border); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 3px; box-shadow: var(--fc-shadow); }
 .ws-heading { text-align: center; font-weight: 700; margin-bottom: 2px; }
 .ws-more, .ws-empty { font-size: 12px; color: var(--fc-text-secondary); }
@@ -29834,6 +29843,7 @@ if (!this._root) return;
 this._renderGridQueued = false;
 this._applySizeVars();
 this._eventDetails = {};
+this._spanEvents = {};
 if (this._viewMode === "month") {
 this._renderMonthGrid();
 } else if (this._viewMode === "split") {
@@ -30287,6 +30297,7 @@ rowsHtml.push(`<div class="week-row">${cols.slice(idx, idx + thisRowCount).join(
 idx += thisRowCount;
 }
 gridEl.innerHTML = rowsHtml.join("");
+this._layoutSpanBars(gridEl);
 const summaryEl = gridEl.querySelector(".week-summary");
 if (summaryEl) {
 summaryEl.addEventListener("click", () => this._setWeekOffset((this._weekOffset || 0) + 1));
@@ -30568,7 +30579,7 @@ uid: ev.uid || null,
 rrule: ev.rrule || null,
 recurrenceId: ev.recurrence_id || null,
 };
-dayEvents.push({
+const dayEv = {
 id: eventId,
 summary: this._displaySummary(ev, evStart),
 start: evStart,
@@ -30581,7 +30592,13 @@ picture: this._personPictureFor(person),
 faces: this._facesFor(peopleEntities, person, people),
 location: this._discreetText(ev.location || ""),
 isReminder: reminderInfo.isReminder,
-});
+};
+// an event over several days is drawn once as a bar across the days (see _layoutSpanBars); its pills stay as the fallback
+if (!dayEv.isReminder && this._isSpanEvent(evStart, evEnd, dayEv.allDay)) {
+dayEv.spanKey = `${person.entity}|${ev.uid || ev.summary || ""}|${ev.recurrence_id || ""}|${evStart.getTime()}`;
+this._registerSpanEvent(dayEv.spanKey, dateKey, dayEv);
+}
+dayEvents.push(dayEv);
 }
 }
 }
@@ -30641,7 +30658,7 @@ const allDay = dayEvents.filter((e) => e.allDay);
 const timed = dayEvents.filter((e) => !e.allDay);
 const allDayHtml = allDay.length
 ? `<div class="all-day-row">${allDay
-.map((ev) => `<span class="all-day-chip${isPastEvent(ev) ? " past" : ""}" style="${this._pillStyle(ev)}" data-event-id="${ev.id}">${ev.summary}</span>`)
+.map((ev) => `<span class="all-day-chip${isPastEvent(ev) ? " past" : ""}${this._spanAttrs(ev)}" style="${this._pillStyle(ev)}" data-event-id="${ev.id}">${ev.summary}</span>`)
 .join("")}</div>`
 : "";
 let hourRowsHtml = "";
@@ -30661,7 +30678,7 @@ const timeLabel = ev.allDay
 ? __fhT("text.all_day", "All day")
 : this._fmtTimeOfDay(ev.start);
 const nowInfo = ev.isReminder ? null : this._nowInfo(ev.start, ev.end, ev.allDay);
-return `<div class="event${ev.isReminder ? " reminder-event" : ""}${isPastEvent(ev) ? " past" : ""}${nowInfo ? " is-now" : ""}"${ev === nextEv ? ' data-next-event="1"' : ""} style="${this._pillStyle(ev)}" data-event-id="${ev.id}">
+return `<div class="event${ev.isReminder ? " reminder-event" : ""}${isPastEvent(ev) ? " past" : ""}${nowInfo ? " is-now" : ""}${this._spanAttrs(ev)}"${ev === nextEv ? ' data-next-event="1"' : ""} style="${this._pillStyle(ev)}" data-event-id="${ev.id}">
 <div class="event-top">
 ${ev.isReminder ? `<span class="avatar" style="background:rgba(0,0,0,0.3)">${ev.isChore ? "&#129529;" : "&#128276;"}</span>` : this._eventFacesHtml(ev, "avatar")}
 <span class="time">${this._nowTagHtml(nowInfo)}${timeLabel}</span>
@@ -30685,11 +30702,128 @@ ${wxIconHtml || wxTempHtml ? `<div class="dh-wx">${wxIconHtml}${wxTempHtml}</div
 .join("")}</div>` : (people.some((p) => (p.badges || []).length) ? `<div class="dh-badges dh-badges-empty" aria-hidden="true"><span class="custody-badge">&nbsp;</span></div>` : "")}</div>
 <div class="menu-blocks">${bannersHtml}</div>
 ${this._holidayBannersHtml(dayStart, false)}
+<div class="span-lanes" data-date="${dateKey}"></div>
 <div class="events"${isToday && !this._getShowTimeline() ? ` data-today-events="1"${dayEvents.some((e) => !e.allDay && (e.isReminder ? e.start.getTime() >= nowMs : e.end.getTime() > nowMs)) ? "" : ' data-all-past="1"'}` : ""}>${eventsHtml}</div>
 </div>
 `;
 }
 
+// Events over several days: an all-day event on 2+ days, or a timed one of 24 hours or more. Week shows them as one bar
+// across the days (_layoutSpanBars); a shorter overnight event stays in its days' timelines.
+_isSpanEvent(start, end, allDay) {
+if (!start || !end) return false;
+if (allDay) return this._eventDaySpan({ start, end, allDay: true }) >= 2;
+return end.getTime() - start.getTime() >= 86400000;
+}
+_registerSpanEvent(key, dateKey, dayEv) {
+const map = this._spanEvents || (this._spanEvents = {});
+let entry = map[key];
+if (!entry) {
+const last = new Date(dayEv.allDay ? dayEv.end.getTime() - 86400000 : dayEv.end.getTime() - 1);
+entry = map[key] = {
+ids: {},
+firstKey: this._dateKey(dayEv.start),
+lastKey: this._dateKey(last),
+allDay: dayEv.allDay,
+summary: dayEv.summary,
+timeLabel: dayEv.allDay ? "" : this._fmtTimeOfDay(dayEv.start),
+style: this._pillStyle(dayEv),
+};
+}
+entry.ids[dateKey] = dayEv.id;
+}
+_spanAttrs(ev) {
+return ev && ev.spanKey ? ` span-fallback" data-span-key="${__fhEsc(ev.spanKey)}` : "";
+}
+// Lays each Week row's multi-day events out as bars across its day columns: lanes are assigned per row (longest first),
+// every day column reserves the same lane height above its events (.span-lanes, lined up across the row) and the bars sit
+// on an overlay of the row. An event only drops its per-day pills once it has a bar; with more than SPAN_MAX_LANES at once,
+// or when the days are stacked (phones), the pills stay as they were.
+_layoutSpanBars(gridEl) {
+(this._spanObservers || []).forEach((o) => o.disconnect());
+this._spanObservers = [];
+const LANE_H = 24;
+const SPAN_MAX_LANES = 4;
+const spans = this._spanEvents || {};
+if (!Object.keys(spans).length || this._viewMode === "meals") return;
+gridEl.querySelectorAll(".week-row").forEach((row) => {
+const cols = Array.from(row.children).filter((c) => c.classList.contains("day-col"));
+const lanes = cols.map((c) => c.querySelector(":scope > .span-lanes"));
+if (cols.length < 2 || lanes.some((l) => !l)) return;
+if (getComputedStyle(row).flexDirection === "column") return;
+const keys = lanes.map((l) => l.dataset.date);
+const segs = [];
+for (const [spanKey, sp] of Object.entries(spans)) {
+const idx = [];
+keys.forEach((k, i) => { if (sp.ids[k]) idx.push(i); });
+if (!idx.length) continue;
+const a = idx[0];
+const b = idx[idx.length - 1];
+segs.push({ spanKey, sp, a, b, contPrev: sp.firstKey < keys[a], contNext: sp.lastKey > keys[b] });
+}
+segs.sort((x, y) => x.a - y.a || (y.b - y.a) - (x.b - x.a) || String(x.sp.summary).localeCompare(String(y.sp.summary)));
+const laneEnd = [];
+const placed = [];
+for (const seg of segs) {
+let lane = laneEnd.findIndex((end) => end < seg.a);
+if (lane < 0) {
+if (laneEnd.length >= SPAN_MAX_LANES) continue;
+lane = laneEnd.length;
+laneEnd.push(-1);
+}
+laneEnd[lane] = seg.b;
+seg.lane = lane;
+placed.push(seg);
+}
+if (!placed.length) return;
+lanes.forEach((l) => { l.style.height = `${laneEnd.length * LANE_H}px`; });
+const layer = document.createElement("div");
+layer.className = "span-layer";
+for (const seg of placed) {
+row.querySelectorAll(".span-fallback[data-span-key]").forEach((el) => { if (el.dataset.spanKey === seg.spanKey) el.classList.add("span-placed"); });
+const bar = document.createElement("div");
+bar.className = `all-day-chip span-bar${seg.contPrev ? " span-cont-prev" : ""}${seg.contNext ? " span-cont-next" : ""}`;
+bar.setAttribute("style", seg.sp.style);
+bar.dataset.eventId = seg.sp.ids[keys[seg.a]];
+bar.dataset.spanKey = seg.spanKey;
+bar.innerHTML = `<span class="span-bar-label">${!seg.contPrev && seg.sp.timeLabel ? `<span class="span-bar-time">${seg.sp.timeLabel}</span> ` : ""}${seg.sp.summary}</span>`;
+seg.el = bar;
+layer.appendChild(bar);
+}
+row.appendChild(layer);
+const position = () => {
+if (!row.isConnected) return;
+if (getComputedStyle(row).flexDirection === "column") {
+// the days got stacked (the screen was turned or narrowed): build the grid again without bars
+if (!this._spanRelayoutQueued) {
+this._spanRelayoutQueued = true;
+setTimeout(() => { this._spanRelayoutQueued = false; this._queueRenderGrid(); }, 0);
+}
+return;
+}
+lanes.forEach((l) => { l.style.marginTop = ""; });
+const tops = lanes.map((l) => l.getBoundingClientRect().top);
+const lowest = Math.max(...tops);
+lanes.forEach((l, i) => { const gap = Math.round(lowest - tops[i]); l.style.marginTop = gap > 0 ? `${gap}px` : ""; });
+const rowRect = row.getBoundingClientRect();
+for (const seg of placed) {
+const r1 = lanes[seg.a].getBoundingClientRect();
+const r2 = lanes[seg.b].getBoundingClientRect();
+seg.el.style.left = `${r1.left - rowRect.left}px`;
+seg.el.style.width = `${r2.right - r1.left}px`;
+seg.el.style.top = `${r1.top - rowRect.top + seg.lane * LANE_H}px`;
+}
+};
+position();
+setTimeout(position, 300);
+try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(position); } catch (e) { /* older browsers */ }
+if (typeof ResizeObserver === "function") {
+const ro = new ResizeObserver(() => position());
+ro.observe(row);
+this._spanObservers.push(ro);
+}
+});
+}
 // The hour-by-hour view's event blocks (2026.11.1.2, "Show hours of the day"): placed and sized by their real times.
 // Events that start within half an hour of each other share the width side by side; one that starts later, inside a
 // longer event (a nap during "WFH 13:00-17:30"), is drawn on top of it, slightly indented, instead of halving both.
@@ -30715,7 +30849,7 @@ const nowInfo = ev.isReminder ? null : this._nowInfo(ev.start, ev.end, false);
 const endLabel = ev.end && ev.end > ev.start && !ev.isReminder ? ` – ${this._fmtTimeOfDay(ev.end)}` : "";
 const faces = ev.isReminder ? "" : this._eventFacesHtml(ev, "tl-avatar");
 const sizeClass = (height >= 58 ? " tl-tall" : height >= 34 ? " tl-mid" : " tl-short") + (totalCols > 1 ? " tl-narrow" : "");
-return `<div class="tl-event${sizeClass}${ev.isReminder ? " reminder-event" : ""}${isPastEvent(ev) ? " past" : ""}${nowInfo ? " is-now" : ""}${depth ? " tl-nested" : ""}" style="top:${top}px;height:${height}px;left:${left};width:${width};z-index:${1 + depth};${this._pillStyle(ev)}" data-event-id="${ev.id}">
+return `<div class="tl-event${sizeClass}${ev.isReminder ? " reminder-event" : ""}${isPastEvent(ev) ? " past" : ""}${nowInfo ? " is-now" : ""}${depth ? " tl-nested" : ""}${this._spanAttrs(ev)}" style="top:${top}px;height:${height}px;left:${left};width:${width};z-index:${1 + depth};${this._pillStyle(ev)}" data-event-id="${ev.id}">
 <span class="tl-time">${faces}${this._nowTagHtml(nowInfo)}<span class="tl-start">${this._fmtTimeOfDay(ev.start)}</span><span class="tl-end">${endLabel}</span></span>
 <span class="tl-summary">${ev.isReminder ? (ev.isChore ? "&#129529; " : "&#128276; ") : ""}${ev.summary}</span>
 ${ev.location ? `<span class="tl-location">&#128205; ${ev.location}</span>` : ""}
@@ -31185,7 +31319,7 @@ const allDay = laneEvents.filter((e) => e.allDay);
 const timed = laneEvents.filter((e) => !e.allDay);
 const allDayHtml = allDay.length
 ? `<div class="all-day-row">${allDay
-.map((ev) => `<span class="all-day-chip${isPastEvent(ev) ? " past" : ""}" style="${this._pillStyle(ev)}" data-event-id="${ev.id}">${ev.summary}</span>`)
+.map((ev) => `<span class="all-day-chip${isPastEvent(ev) ? " past" : ""}${this._spanAttrs(ev)}" style="${this._pillStyle(ev)}" data-event-id="${ev.id}">${ev.summary}</span>`)
 .join("")}</div>`
 : "";
 let hourRowsHtml = "";
