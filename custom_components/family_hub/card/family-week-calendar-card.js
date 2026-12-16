@@ -24441,9 +24441,11 @@ const eventFields = { summary: title };
 const locationVal = content.querySelector(".event-info-edit-location").value.trim();
 if (locationVal) eventFields.location = locationVal;
 eventFields.description = this._eventDescriptionForSave(content.querySelector(".event-info-edit-description").value, detail);
+// The form only has one date, so keep the event's own length in days: without this a multi-day event was cut to a single day on every save
+const spanDays = this._eventDaySpan(detail);
 if (allDay) {
 const endDate = new Date(`${dateVal}T00:00:00`);
-endDate.setDate(endDate.getDate() + 1);
+endDate.setDate(endDate.getDate() + Math.max(1, spanDays));
 eventFields.start_date = dateVal;
 eventFields.end_date = this._dateKey(endDate);
 } else {
@@ -24451,14 +24453,14 @@ const startTimeVal = content.querySelector(".event-info-edit-start-time").value;
 const endTimeVal = content.querySelector(".event-info-edit-end-time").value;
 if (!startTimeVal || !endTimeVal) return;
 eventFields.start_date_time = `${dateVal}T${startTimeVal}:00`;
-let endDateVal = dateVal;
+const endDay = new Date(`${dateVal}T00:00:00`);
+if (spanDays > 0) {
+endDay.setDate(endDay.getDate() + spanDays);
+} else if (endTimeVal <= startTimeVal) {
 // An end time earlier than the start time on the same date picker means the event actually runs past midnight
-if (endTimeVal <= startTimeVal) {
-const d = new Date(`${dateVal}T00:00:00`);
-d.setDate(d.getDate() + 1);
-endDateVal = this._dateKey(d);
+endDay.setDate(endDay.getDate() + 1);
 }
-eventFields.end_date_time = `${endDateVal}T${endTimeVal}:00`;
+eventFields.end_date_time = `${this._dateKey(endDay)}T${endTimeVal}:00`;
 }
 // 2026.11.2: another calendar was picked - move it (with these edits) instead of saving it where it is
 if (this.__eventMoveTo && this.__eventMoveTo !== detail.calendarEntity) {
@@ -24509,6 +24511,12 @@ const row = this._root && this._root.querySelector(".event-info-actions-row");
 if (!row) return;
 const anyShown = Array.from(row.querySelectorAll(".event-info-action")).some((el) => el.style.display !== "none");
 row.style.display = anyShown ? "" : "none";
+}
+// Whole calendar days between an event's start and end (all-day end is exclusive, so a one-day event is 1, a timed event within one day is 0)
+_eventDaySpan(detail) {
+if (!detail || !detail.start || !detail.end) return detail && detail.allDay ? 1 : 0;
+const days = Math.round((new Date(detail.end).setHours(0, 0, 0, 0) - new Date(detail.start).setHours(0, 0, 0, 0)) / 86400000);
+return Number.isFinite(days) && days > 0 ? days : 0;
 }
 async _duplicateEventFromForm(content, detail, dupBtn, statusEl, when) {
 const title = content.querySelector(".event-info-edit-title").value.trim();
