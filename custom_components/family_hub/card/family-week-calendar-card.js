@@ -5852,6 +5852,11 @@ backdrop-filter: blur(var(--fc-glass-blur, 0px));
 .month-cell.outside { opacity: 0.4; }
 .mc-date { font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 3px; flex: 0 0 auto; color: var(--fc-text); }
 .mc-events { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+.month-cells { position: relative; }
+.mc-span-lanes { flex: 0 0 auto; margin-top: 2px; }
+.mc-span-layer { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.month-cells .mc-span-layer .mc-span-bar { position: absolute; pointer-events: auto; box-sizing: border-box; height: 15px; display: flex; align-items: center; font-size: 10px; line-height: 13px; border-radius: 3px; padding: 1px 4px; color: #3a352c; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.month-cells .mc-span-layer .mc-span-bar.has-span-resize { padding-right: 14px; }
 .mc-pill { font-size: 10px; border-radius: 3px; padding: 1px 4px; color: #3a352c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-meal-pill { cursor: pointer; font-weight: 700; }
 .mc-more { font-size: 9px; color: var(--fc-text-secondary); }
@@ -17108,6 +17113,11 @@ return;
 const mealPill = e.target.closest(".mc-meal-pill");
 if (mealPill && mealPill.dataset.date) {
 this._openEditorForDate(new Date(mealPill.dataset.date + "T00:00:00"), parseInt(mealPill.dataset.blockIndex || "0", 10));
+return;
+}
+const monthBar = e.target.closest(".mc-span-bar");
+if (monthBar && monthBar.dataset.eventId) {
+this._openEventInfo(monthBar.dataset.eventId);
 return;
 }
 const cell = e.target.closest(".month-cell");
@@ -29913,8 +29923,9 @@ this._openEventInfo(id);
 _renderMonthGrid() {
 const gridEl = this._root.querySelector(".grid");
 gridEl.className = "grid mode-month";
-const { dayNames, cellsHtml } = this._buildMonthCellsHtml(null);
+const { dayNames, cellsHtml, spanSegs } = this._buildMonthCellsHtml(null);
 gridEl.innerHTML = `<div class="month-weekday-row">${[0, 1, 2, 3, 4, 5, 6].map((i) => `<div class="mwd">${dayNames[(i + this._firstWeekday()) % 7]}</div>`).join("")}</div><div class="month-cells">${cellsHtml}</div>`;
+this._layoutMonthSpanBars(gridEl.querySelector(".month-cells"), spanSegs);
 }
 // split out of the old _renderMonthGrid so the classic Month view and the new "split" variant's own calendar pane
 // 2026.11.2: a Month pill's details, registered like the Week view's, so Edit mode can work with it
@@ -29952,7 +29963,7 @@ const eventPeople = filterKeys.length ? people.filter((p) => filterKeys.includes
 // see _renderWeekGrid's identical comment - a multi-person event
 // should still surface when filtering to just one of its tagged people.
 const filterEntitySet = filterKeys.length ? new Set(eventPeople.map((p) => p.entity)) : null;
-let cellsHtml = "";
+const cellsData = [];
 for (let i = 0; i < 42; i++) {
 const cellDate = new Date(gridStart);
 cellDate.setDate(gridStart.getDate() + i);
@@ -30027,16 +30038,19 @@ const peopleEntities = this._eventPeopleEntities(person.entity, evStart, ev.summ
 if (filterEntitySet && !peopleEntities.some((e) => filterEntitySet.has(e))) continue;
 if (personIsBirthdays) hasBirthday = true;
 // carry start/end/allDay through onto the pill data so this cell can (a) sort all-day events to the top - see the dayEvents.sort below - and
+const allDayEv = this._isAllDay(ev);
 dayEvents.push({
 summary: this._displaySummary(ev, evStart),
 color: personColor,
 bg: this._eventCollageStyle(peopleEntities, people, colorMap),
 isReminder,
-allDay: this._isAllDay(ev),
+allDay: allDayEv,
 start: evStart,
 end: evEnd,
 // 2026.11.2: so Edit mode can drag/delete it from Month view too
 src: { ev, person },
+// an event over several days becomes one bar across the week's cells (see the lanes below)
+spanKey: !isReminder && this._isSpanEvent(evStart, evEnd, allDayEv) ? `${person.entity}|${ev.uid || ev.summary || ""}|${ev.recurrence_id || ""}|${evStart.getTime()}` : null,
 });
 }
 }
@@ -30056,6 +30070,53 @@ dayEvents.push({ summary: this._discreetText(r.summary), color: remColor, bg: `b
 }
 // Same stable-sort idiom already used for the day agenda list (_buildMonthSplitDetailHtml) and the Week view's own day column
 dayEvents.sort((a, b) => (a.allDay === b.allDay ? a.start - b.start : a.allDay ? -1 : 1));
+cellsData.push({ i, cellDate, dateKey, isToday, outside, dayStart, dayEnd, dayEvents, hasBirthday, badges });
+}
+// Multi-day events: one bar per calendar row (7 cells), in up to MC_MAX_LANES lanes the whole row reserves above its
+// pills (.mc-span-lanes). An event that got a bar leaves its cells' pill lists, the rest share what is left of the 3 rows
+// a cell shows. The bars themselves are drawn over the cells by _layoutMonthSpanBars.
+const MC_MAX_LANES = 3;
+const spanSegs = [];
+const placedByCell = cellsData.map(() => new Set());
+const lanesPerRow = [];
+for (let r = 0; r < 6; r++) {
+const rowCells = cellsData.slice(r * 7, r * 7 + 7);
+const segMap = new Map();
+rowCells.forEach((cd, ci) => cd.dayEvents.forEach((e) => {
+if (!e.spanKey) return;
+let seg = segMap.get(e.spanKey);
+if (!seg) segMap.set(e.spanKey, (seg = { e, a: ci, b: ci }));
+seg.b = ci;
+}));
+const segs = Array.from(segMap.values()).sort((x, y) => x.a - y.a || (y.b - y.a) - (x.b - x.a));
+const laneEnd = [];
+for (const seg of segs) {
+let lane = laneEnd.findIndex((end) => end < seg.a);
+if (lane < 0) {
+if (laneEnd.length >= MC_MAX_LANES) continue;
+lane = laneEnd.length;
+laneEnd.push(-1);
+}
+laneEnd[lane] = seg.b;
+for (let c = seg.a; c <= seg.b; c++) placedByCell[r * 7 + c].add(seg.e.spanKey);
+const e = seg.e;
+spanSegs.push({
+row: r, a: seg.a, b: seg.b, lane,
+id: this._registerMonthPillDetail(e, rowCells[seg.a].dateKey),
+style: this._pillStyle(e),
+summary: e.summary,
+timeLabel: !e.allDay && e.start >= rowCells[seg.a].dayStart ? this._fmtTimeOfDay(e.start) : "",
+contPrev: e.start < rowCells[seg.a].dayStart,
+contNext: e.end > rowCells[seg.b].dayEnd,
+});
+}
+lanesPerRow.push(laneEnd.length);
+}
+let cellsHtml = "";
+for (const cd of cellsData) {
+const { i, cellDate, dateKey, isToday, outside, dayStart, dayEnd, hasBirthday, badges } = cd;
+const laneCount = lanesPerRow[Math.floor(i / 7)];
+const dayEvents = cd.dayEvents.filter((e) => !(e.spanKey && placedByCell[i].has(e.spanKey)));
 // Copied from _buildDayColumnHtml's identical isPastEvent logic rather than shared
 const isBeforeToday = dayStart.getTime() < today.getTime();
 const greyOutPast = settings.greyOutPastEvents && (isToday || isBeforeToday);
@@ -30065,7 +30126,7 @@ if (!greyOutPast) return false;
 if (isBeforeToday) return true;
 return e.isReminder ? e.start.getTime() <= nowMs : e.end.getTime() <= nowMs;
 };
-const shown = dayEvents.slice(0, 3);
+const shown = dayEvents.slice(0, Math.max(0, 3 - laneCount));
 const more = dayEvents.length - shown.length;
 let pillsHtml =
 shown
@@ -30108,10 +30169,59 @@ const dayColHolidayDark = matchedHolidayBg ? this._isHolidayBackgroundDark(match
 cellsHtml += `<div class="month-cell ${isToday ? "today" : ""} ${outside ? "outside" : ""} ${selectedDateKey && dateKey === selectedDateKey ? "selected" : ""}${dayColHolidayDark ? " holiday-bg-dark" : ""}" data-date="${dateKey}"${dayColHolidayStyle}>
 <div class="mc-date">${cellDate.getDate()}${hasBirthday ? " \u{1F382}" : ""}${badgesHtml}</div>
 ${this._holidayBannersHtml(cellDate, true)}
+<div class="mc-span-lanes" style="height:${laneCount * 17}px"></div>
 <div class="mc-events">${pillsHtml}</div>
 </div>`;
 }
-return { dayNames, cellsHtml };
+return { dayNames, cellsHtml, spanSegs };
+}
+// Draws the Month bars _buildMonthCellsHtml laid out (spanSegs) over the cells of .month-cells: each row's lane slots are
+// lined up first (a holiday banner can push one cell's slots down), then every bar runs from its first to its last cell.
+_layoutMonthSpanBars(container, spanSegs) {
+(this._spanObservers || []).forEach((o) => o.disconnect());
+this._spanObservers = [];
+if (!container || !spanSegs || !spanSegs.length) return;
+const cells = Array.from(container.children).filter((c) => c.classList.contains("month-cell"));
+const lanes = cells.map((c) => c.querySelector(":scope > .mc-span-lanes"));
+if (cells.length !== 42 || lanes.some((l) => !l)) return;
+const layer = document.createElement("div");
+layer.className = "mc-span-layer";
+for (const seg of spanSegs) {
+const bar = document.createElement("div");
+bar.className = `mc-span-bar span-bar${seg.contPrev ? " span-cont-prev" : ""}${seg.contNext ? " span-cont-next" : ""}`;
+bar.setAttribute("style", seg.style);
+if (seg.id) bar.dataset.eventId = seg.id;
+bar.innerHTML = `<span class="span-bar-label">${seg.timeLabel ? `<span class="span-bar-time">${seg.timeLabel}</span> ` : ""}${seg.summary}</span>`;
+seg.el = bar;
+layer.appendChild(bar);
+}
+container.appendChild(layer);
+const position = () => {
+if (!container.isConnected) return;
+lanes.forEach((l) => { l.style.marginTop = ""; });
+for (let r = 0; r < 6; r++) {
+const rowLanes = lanes.slice(r * 7, r * 7 + 7);
+const tops = rowLanes.map((l) => l.getBoundingClientRect().top);
+const lowest = Math.max(...tops);
+rowLanes.forEach((l, k) => { const gap = Math.round(lowest - tops[k]); l.style.marginTop = gap > 0 ? `${gap}px` : ""; });
+}
+const box = container.getBoundingClientRect();
+for (const seg of spanSegs) {
+const r1 = lanes[seg.row * 7 + seg.a].getBoundingClientRect();
+const r2 = lanes[seg.row * 7 + seg.b].getBoundingClientRect();
+seg.el.style.left = `${r1.left - box.left}px`;
+seg.el.style.width = `${r2.right - r1.left}px`;
+seg.el.style.top = `${r1.top - box.top + seg.lane * 17}px`;
+}
+};
+position();
+setTimeout(position, 300);
+try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(position); } catch (e) { /* older browsers */ }
+if (typeof ResizeObserver === "function") {
+const ro = new ResizeObserver(() => position());
+ro.observe(container);
+this._spanObservers.push(ro);
+}
 }
 // task: the "split" Month variant - classic month grid on one side (built via the shared _buildMonthCellsHtml, same as the plain Month view)
 _renderMonthSplitGrid() {
@@ -30128,10 +30238,11 @@ const todayInThisMonth = today.getFullYear() === anchor.getFullYear() && today.g
 this._monthSplitSelectedDate = this._dateKey(todayInThisMonth ? today : anchor);
 }
 this._monthSplitAnchorKey = anchorKey;
-const { dayNames, cellsHtml } = this._buildMonthCellsHtml(this._monthSplitSelectedDate);
+const { dayNames, cellsHtml, spanSegs } = this._buildMonthCellsHtml(this._monthSplitSelectedDate);
 const calHtml = `<div class="month-weekday-row">${[0, 1, 2, 3, 4, 5, 6].map((i) => `<div class="mwd">${dayNames[(i + this._firstWeekday()) % 7]}</div>`).join("")}</div><div class="month-cells">${cellsHtml}</div>`;
 const detailHtml = this._buildMonthSplitDetailHtml(this._monthSplitSelectedDate);
 gridEl.innerHTML = `<div class="month-split-cal">${calHtml}</div><div class="month-split-detail">${detailHtml}</div>`;
+this._layoutMonthSpanBars(gridEl.querySelector(".month-cells"), spanSegs);
 }
 // task: the split view's right/bottom pane - every event, reminder and meal for the selected day, uncapped
 _buildMonthSplitDetailHtml(dateKey) {
@@ -31584,14 +31695,14 @@ this._startMealDrag(e, pill);
 });
 }
 // events, reminders and chores
-root.querySelectorAll(".day-col .events .event[data-event-id], .day-col .tl-event[data-event-id], .day-col .all-day-chip[data-event-id], .month-cell .mc-pill[data-event-id], .week-row .span-layer .span-bar[data-event-id]").forEach((el) => {
+root.querySelectorAll(".day-col .events .event[data-event-id], .day-col .tl-event[data-event-id], .day-col .all-day-chip[data-event-id], .month-cell .mc-pill[data-event-id], .week-row .span-layer .span-bar[data-event-id], .month-cells .mc-span-layer .mc-span-bar[data-event-id]").forEach((el) => {
 const eventId = el.dataset.eventId;
 const detail = this._eventDetails && this._eventDetails[eventId];
 const kind = this._editItemKind(detail);
 if (!kind || !this._editItemOk(detail, kind)) return;
 el.classList.add("event-draggable");
 // Month's pills are too small for buttons: drag there, and delete or duplicate from the pop-up
-if (!el.classList.contains("mc-pill")) this._addEditQuickButtons(el, { eventId, kind, detail });
+if (!el.classList.contains("mc-pill") && !el.classList.contains("mc-span-bar")) this._addEditQuickButtons(el, { eventId, kind, detail });
 if (el.classList.contains("tl-event") && !detail.allDay && kind === "event" && !el.querySelector(".tl-resize")) {
 const h = document.createElement("span");
 h.className = "tl-resize";
@@ -31939,7 +32050,7 @@ window.addEventListener("pointercancel", onUp);
 }
 // The day column under a point, found by its box rather than elementFromPoint, so it also works under Week's bars
 _dayColAtPoint(x, y) {
-const cols = this._root ? this._root.querySelectorAll(".grid .day-col") : [];
+const cols = this._root ? this._root.querySelectorAll(".grid .day-col, .grid .month-cell[data-date]") : [];
 for (const col of cols) {
 const r = col.getBoundingClientRect();
 if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return col;
