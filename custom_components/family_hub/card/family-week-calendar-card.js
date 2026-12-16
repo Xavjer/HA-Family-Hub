@@ -5983,6 +5983,11 @@ backdrop-filter: blur(var(--fc-glass-blur, 0px));
 .month-cell .mc-pill.event-draggable .eq-btns { top: -6px; right: -3px; }
 .month-cell .mc-pill .eq-btn { width: 18px; height: 18px; font-size: 9px; }
 .month-cell.drop-target { outline: 2px dashed var(--fc-accent); outline-offset: -2px; }
+.span-resize { position: absolute; top: 0; bottom: 0; right: 0; width: 12px; cursor: ew-resize; touch-action: none; }
+.span-resize::after { content: ""; position: absolute; top: 25%; bottom: 25%; right: 4px; width: 3px; border-radius: 2px; background: currentColor; opacity: 0.55; }
+.all-day-chip.event-draggable.has-span-resize { padding-right: 54px !important; }
+.all-day-chip.has-span-resize .eq-btns { right: 15px; }
+.span-bar.resizing, .all-day-chip.resizing, .event.resizing { outline: 2px dashed var(--fc-accent); outline-offset: 1px; }
 .tl-resize { position: absolute; left: 20%; right: 20%; bottom: 0; height: 9px; cursor: ns-resize; touch-action: none; border-radius: 4px; }
 .tl-resize::after { content: ""; position: absolute; left: 30%; right: 30%; bottom: 3px; height: 3px; border-radius: 2px; background: currentColor; opacity: 0.55; }
 .tl-event.resizing { z-index: 20; box-shadow: 0 0 0 2px var(--fc-accent); }
@@ -31579,7 +31584,7 @@ this._startMealDrag(e, pill);
 });
 }
 // events, reminders and chores
-root.querySelectorAll(".day-col .events .event[data-event-id], .day-col .tl-event[data-event-id], .day-col .all-day-chip[data-event-id], .month-cell .mc-pill[data-event-id]").forEach((el) => {
+root.querySelectorAll(".day-col .events .event[data-event-id], .day-col .tl-event[data-event-id], .day-col .all-day-chip[data-event-id], .month-cell .mc-pill[data-event-id], .week-row .span-layer .span-bar[data-event-id]").forEach((el) => {
 const eventId = el.dataset.eventId;
 const detail = this._eventDetails && this._eventDetails[eventId];
 const kind = this._editItemKind(detail);
@@ -31593,9 +31598,20 @@ h.className = "tl-resize";
 h.title = this._t("edit_mode.resize", "Drag to change how long it is");
 el.appendChild(h);
 }
+const isBar = el.classList.contains("span-bar");
+// an all-day event, or a bar over several days: the handle on its right edge changes its last day
+if (kind === "event" && (isBar || detail.allDay) && !el.classList.contains("mc-pill") && !el.classList.contains("tl-event") && !el.querySelector(".span-resize")) {
+const h = document.createElement("span");
+h.className = "span-resize";
+h.title = this._t("edit_mode.resize_days", "Drag to change the last day");
+el.appendChild(h);
+el.classList.add("has-span-resize");
+}
 wire(el, (e) => {
 if (e.target.closest && e.target.closest(".eq-btns")) return;
 if (e.target.closest && e.target.closest(".tl-resize")) return this._startEventResize(e, el, eventId);
+if (e.target.closest && e.target.closest(".span-resize")) return this._startSpanDrag(e, el, eventId, "resize");
+if (isBar) return this._startSpanDrag(e, el, eventId, "move");
 this._startEventDrag(e, el, eventId);
 });
 });
@@ -31920,6 +31936,100 @@ if (toDateKey) this._dragMoveEvent(eventId, toDateKey, timed ? minutes : 0);
 window.addEventListener("pointermove", onMove);
 window.addEventListener("pointerup", onUp);
 window.addEventListener("pointercancel", onUp);
+}
+// The day column under a point, found by its box rather than elementFromPoint, so it also works under Week's bars
+_dayColAtPoint(x, y) {
+const cols = this._root ? this._root.querySelectorAll(".grid .day-col") : [];
+for (const col of cols) {
+const r = col.getBoundingClientRect();
+if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return col;
+}
+return null;
+}
+_colDateKey(col) {
+if (!col) return null;
+const header = col.querySelector(".day-header");
+return col.dataset.date || (header && header.dataset.date) || null;
+}
+// Edit mode on a bar over several days or an all-day event: "move" shifts the whole event by as many days as it was
+// dragged (grabbing its third day and dropping on the next day moves it by one), "resize" (the handle on the right edge)
+// makes the day it is dropped on the event's last day.
+_startSpanDrag(e, el, eventId, mode) {
+if (e.button !== undefined && e.button !== 0) return;
+const detail = this._eventDetails && this._eventDetails[eventId];
+if (!detail) return;
+e.preventDefault();
+e.stopPropagation();
+const grabKey = this._colDateKey(this._dayColAtPoint(e.clientX, e.clientY)) || this._dateKey(detail.start);
+const sx = e.clientX;
+const sy = e.clientY;
+let moved = false;
+let currentCol = null;
+let targetKey = null;
+const busyClass = mode === "resize" ? "resizing" : "dragging-source";
+el.classList.add(busyClass);
+const onMove = (ev) => {
+if (Math.abs(ev.clientX - sx) > 4 || Math.abs(ev.clientY - sy) > 4) moved = true;
+const col = this._dayColAtPoint(ev.clientX, ev.clientY);
+if (col !== currentCol) {
+if (currentCol) currentCol.classList.remove("drop-target");
+currentCol = col;
+if (currentCol) currentCol.classList.add("drop-target");
+}
+targetKey = this._colDateKey(col);
+};
+const onUp = () => {
+window.removeEventListener("pointermove", onMove);
+window.removeEventListener("pointerup", onUp);
+window.removeEventListener("pointercancel", onUp);
+el.classList.remove(busyClass);
+if (currentCol) currentCol.classList.remove("drop-target");
+if (!moved || !targetKey) return;
+if (mode === "resize") {
+this._resizeEventDays(eventId, targetKey);
+return;
+}
+const delta = Math.round((new Date(`${targetKey}T00:00:00`) - new Date(`${grabKey}T00:00:00`)) / 86400000);
+if (!delta) return;
+const newStart = new Date(detail.start);
+newStart.setHours(0, 0, 0, 0);
+newStart.setDate(newStart.getDate() + delta);
+this._dragMoveEvent(eventId, this._dateKey(newStart), 0);
+};
+window.addEventListener("pointermove", onMove);
+window.addEventListener("pointerup", onUp);
+window.addEventListener("pointercancel", onUp);
+}
+// Makes lastDayKey the event's last day, keeping its start (and, for a timed event, its end time of day)
+async _resizeEventDays(eventId, lastDayKey) {
+const detail = this._eventDetails && this._eventDetails[eventId];
+if (!detail || !detail.uid || this._editItemKind(detail) !== "event") return;
+const two = (n) => String(n).padStart(2, "0");
+const hms = (x) => `${two(x.getHours())}:${two(x.getMinutes())}:${two(x.getSeconds())}`;
+const startKey = this._dateKey(detail.start);
+if (lastDayKey < startKey) lastDayKey = startKey;
+const eventFields = { summary: detail.rawSummary || detail.summary };
+const loc = typeof detail.rawLocation === "string" ? detail.rawLocation : detail.location;
+if (loc) eventFields.location = loc;
+if (typeof detail.rawDescription === "string" && detail.rawDescription) eventFields.description = detail.rawDescription;
+if (detail.allDay) {
+const end = new Date(`${lastDayKey}T00:00:00`);
+end.setDate(end.getDate() + 1);
+if (end.getTime() === new Date(detail.end).getTime()) return;
+eventFields.start_date = startKey;
+eventFields.end_date = this._dateKey(end);
+} else {
+const end = new Date(`${lastDayKey}T${hms(detail.end)}`);
+if (end <= detail.start || end.getTime() === new Date(detail.end).getTime()) return;
+eventFields.start_date_time = `${startKey}T${hms(detail.start)}`;
+eventFields.end_date_time = `${lastDayKey}T${hms(detail.end)}`;
+}
+try {
+await this._hass.connection.sendMessagePromise({ type: "family_hub/calendar/update_event", entity_id: detail.calendarEntity, uid: detail.uid, event: eventFields });
+await this._fetchEvents();
+} catch (e) {
+this._showToast((e && e.message) || this._t("event_info.edit_failed", "Couldn't move this event - try again."), true);
+}
 }
 // the handle along a timeline event's bottom edge: drag it to change when it ends (15-minute steps, at least 15 minutes)
 _startEventResize(e, el, eventId) {

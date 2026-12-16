@@ -3617,7 +3617,8 @@
       "copied_week": "%n% Essen aus der letzten Woche kopiert%skip%.",
       "copied_week_skip": " (%n% Plätze waren schon belegt)",
       "copied_none": "Nichts zu kopieren - letzte Woche gab es für die freien Plätze kein Essen.",
-      "spot_taken": "Dort steht schon ein Essen - verschiebe oder lösche es zuerst."
+      "spot_taken": "Dort steht schon ein Essen - verschiebe oder lösche es zuerst.",
+      "resize_days": "Ziehen, um den letzten Tag zu ändern"
     },
     "breaks": {
       "title": "🏖️ Ferien & freie Tage",

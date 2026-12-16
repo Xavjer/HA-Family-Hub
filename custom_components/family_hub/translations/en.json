@@ -3617,7 +3617,8 @@
       "copied_week": "Copied %n% meals from last week%skip%.",
       "copied_week_skip": " (%n% spots already had one)",
       "copied_none": "Nothing to copy - last week had no meals in the empty spots.",
-      "spot_taken": "That spot already has a meal - move or clear it first."
+      "spot_taken": "That spot already has a meal - move or clear it first.",
+      "resize_days": "Drag to change the last day"
     },
     "breaks": {
       "title": "🏖️ Holidays & breaks",
