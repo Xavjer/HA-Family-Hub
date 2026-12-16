@@ -24022,7 +24022,10 @@ const fmtDate = (d) => this._fmtDate(d, { weekday: "long", month: "short", day: 
 const fmtTime = (d) => this._fmtTimeOfDay(d);
 let whenText;
 if (detail.allDay) {
-whenText = fmtDate(detail.start);
+const days = this._eventDaySpan(detail);
+const last = new Date(detail.start);
+last.setDate(last.getDate() + days - 1);
+whenText = days > 1 ? `${fmtDate(detail.start)} – ${fmtDate(last)}` : fmtDate(detail.start);
 } else {
 const sameDay = this._dateKey(detail.start) === this._dateKey(detail.end);
 whenText = sameDay
