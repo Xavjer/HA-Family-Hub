@@ -3726,6 +3726,14 @@ class FamilyHubChoresCard extends HTMLElement {
   _picStyle(pic) {
     return pic ? `background-image:url('${String(pic).replace(/["'()\\\s]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0"))}')` : "";
   }
+  // dark text on light person colors, white on dark ones, so a name on a dark blue pill stays readable
+  _pillTextStyle(color) {
+    let c = String(color || "").trim().replace("#", "");
+    if (/^[0-9a-f]{3}$/i.test(c)) c = c.split("").map((x) => x + x).join("");
+    if (!/^[0-9a-f]{6}$/i.test(c)) return "";
+    const r = parseInt(c.slice(0, 2), 16), g = parseInt(c.slice(2, 4), 16), b = parseInt(c.slice(4, 6), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6 ? "color:#3a352c" : "color:#ffffff";
+  }
   _renderPersonPills(pills) {
     const el = this._root && this._root.querySelector(".person-pills");
     if (!el) return;
@@ -3743,7 +3751,7 @@ class FamilyHubChoresCard extends HTMLElement {
         const isDimmed = active.length > 0 && !isActive;
         const initial = (String(p.name || "?").trim().charAt(0) || "?").toUpperCase();
         const pic = this._userPicture(p.id);
-        return `<button type="button" class="person-pill${isActive ? " active-filter" : ""}${isDimmed ? " dimmed" : ""}" data-person-id="${esc(p.id)}" aria-pressed="${isActive ? "true" : "false"}" style="background:${esc(p.color)}"><span class="person-pill-avatar${pic ? " has-pic" : ""}" style="${this._picStyle(pic)}">${pic ? "" : esc(initial)}</span>${esc(p.name)}${p.count !== undefined && p.count !== null && p.count !== "" ? ` <span class="person-pill-count">${esc(p.count)}</span>` : ""}</button>`;
+        return `<button type="button" class="person-pill${isActive ? " active-filter" : ""}${isDimmed ? " dimmed" : ""}" data-person-id="${esc(p.id)}" aria-pressed="${isActive ? "true" : "false"}" style="background:${esc(p.color)};${this._pillTextStyle(p.color)}"><span class="person-pill-avatar${pic ? " has-pic" : ""}" style="${this._picStyle(pic)}">${pic ? "" : esc(initial)}</span>${esc(p.name)}${p.count !== undefined && p.count !== null && p.count !== "" ? ` <span class="person-pill-count">${esc(p.count)}</span>` : ""}</button>`;
       })
       .join("");
     el.querySelectorAll(".person-pill").forEach((btn) => {
