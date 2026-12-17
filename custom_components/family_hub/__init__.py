@@ -3501,15 +3501,54 @@ async def _ws_list_users(
 
     2026.11.2: and the household's Family Hub-only people (no Home Assistant login), marked local: true."""
     users = await people_mod.async_get_users(hass)
-    result = sorted(
-        (
-            dict({"id": u.id, "name": u.name or u.id}, **({"local": True} if getattr(u, "local", False) else {}))
-            for u in users
-            if not getattr(u, "system_generated", False)
-        ),
-        key=lambda u: u["name"].lower(),
-    )
+    calendar_names = await _calendar_names_by_user(hass)
+    result = []
+    for u in users:
+        if getattr(u, "system_generated", False):
+            continue
+        account_name = u.name or u.id
+        row = {"id": u.id, "name": calendar_names.get(u.id) or account_name}
+        if row["name"] != account_name:
+            # the name the household gave this person's own calendar (Settings > Calendars), e.g. "Mami";
+            # the account's own name stays available for places that need it
+            row["account_name"] = account_name
+        if getattr(u, "local", False):
+            row["local"] = True
+        result.append(row)
+    result.sort(key=lambda u: u["name"].lower())
     connection.send_result(msg["id"], {"users": result})
+
+
+async def _calendar_names_by_user(hass: HomeAssistant) -> dict[str, str]:
+    """User id -> the name of their own calendar (userProfiles[id].primaryCalendar in Settings > Calendars), but only
+    where that name was set by hand: a row still named after the calendar entity itself is skipped."""
+    entry_data = _get_family_hub_entry_data(hass)
+    store = entry_data.get("settings_store") if entry_data else None
+    try:
+        settings = (await store.async_load() or {}) if store is not None else {}
+    except Exception:  # noqa: BLE001 - a name lookup must never break the user list
+        return {}
+    profiles = settings.get("userProfiles") if isinstance(settings, dict) else None
+    rows = settings.get("people") if isinstance(settings, dict) else None
+    if not isinstance(profiles, dict) or not isinstance(rows, list):
+        return {}
+    by_entity = {r.get("entity"): r for r in rows if isinstance(r, dict) and isinstance(r.get("entity"), str)}
+    names: dict[str, str] = {}
+    for uid, profile in profiles.items():
+        if not isinstance(profile, dict):
+            continue
+        entity = profile.get("primaryCalendar")
+        row = by_entity.get(entity) if isinstance(entity, str) else None
+        name = str((row or {}).get("name") or "").strip()
+        if not name or name == entity:
+            continue
+        state = hass.states.get(entity)
+        friendly = str(state.attributes.get("friendly_name") or "").strip() if state else ""
+        # the card names a new row after the calendar (cut to 20 characters), so a match means nobody renamed it
+        if friendly and (name == friendly or (len(friendly) > 20 and friendly.startswith(name))):
+            continue
+        names[uid] = name
+    return names
 
 
 # -------------------------------------------------------------------------- Family Hub-only people (2026.11.2)
