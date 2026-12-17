@@ -29799,7 +29799,7 @@ const g = groups[key];
 const initial = g.initial || (g.name || "?").trim().charAt(0).toUpperCase();
 const isActive = activeKeys.includes(key);
 const isDimmed = activeKeys.length > 0 && !isActive;
-return `<div class="chip${isActive ? " active-filter" : ""}${isDimmed ? " dimmed" : ""}" data-key="${key}" style="${this._getLookMode() !== "off" ? this._einkColorStyle(g.color) : `background:${g.color}`}${this._cvStyle(g.color)}">${this._avatarHtml("avatar", initial, g.picture)}${g.name} ${g.count}</div>`;
+return `<div class="chip${isActive ? " active-filter" : ""}${isDimmed ? " dimmed" : ""}" data-key="${key}" style="${this._getLookMode() !== "off" ? this._einkColorStyle(g.color) : `background:${g.color};color:${this._textColorFor(g.color)}`}${this._cvStyle(g.color)}">${this._avatarHtml("avatar", initial, g.picture)}${g.name} ${g.count}</div>`;
 })
 .join("");
 // Separate from the per-calendar chips above (which filter by WHICH calendar), these two filter by WHAT KIND of thing it is
