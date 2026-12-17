@@ -3862,7 +3862,7 @@ background-image: var(--fc-bg-overlay-image, none);
     const mealsHtml = (this._todayMeals || [])
       .map(
         (m, idx) =>
-          `<div class="msd-item mc-meal-pill" data-kind="meal" data-idx="${idx}" style="background:${m.color || "#f0e6c4"}">\u{1F37D}\u{FE0F} ${m.name}</div>`
+          `<div class="msd-item mc-meal-pill" data-kind="meal" data-idx="${idx}" style="background:${m.color || "#f0e6c4"};color:${this._textColorFor(m.color || "#f0e6c4")}">\u{1F37D}\u{FE0F} ${m.name}</div>`
       )
       .join("");
 

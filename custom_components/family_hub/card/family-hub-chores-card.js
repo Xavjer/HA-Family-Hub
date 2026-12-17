@@ -3751,7 +3751,7 @@ class FamilyHubChoresCard extends HTMLElement {
         const isDimmed = active.length > 0 && !isActive;
         const initial = (String(p.name || "?").trim().charAt(0) || "?").toUpperCase();
         const pic = this._userPicture(p.id);
-        return `<button type="button" class="person-pill${isActive ? " active-filter" : ""}${isDimmed ? " dimmed" : ""}" data-person-id="${esc(p.id)}" aria-pressed="${isActive ? "true" : "false"}" style="background:${esc(p.color)};${this._pillTextStyle(p.color)}"><span class="person-pill-avatar${pic ? " has-pic" : ""}" style="${this._picStyle(pic)}">${pic ? "" : esc(initial)}</span>${esc(p.name)}${p.count !== undefined && p.count !== null && p.count !== "" ? ` <span class="person-pill-count">${esc(p.count)}</span>` : ""}</button>`;
+        return `<button type="button" class="person-pill${isActive ? " active-filter" : ""}${isDimmed ? " dimmed" : ""}" data-person-id="${esc(p.id)}" aria-pressed="${isActive ? "true" : "false"}" style="background:${esc(p.color)};${this._pillTextStyle(p.color)}"><span class="person-pill-avatar${pic ? " has-pic" : ""}" style="${pic ? this._picStyle(pic) : this._pillTextStyle(p.color)}">${pic ? "" : esc(initial)}</span>${esc(p.name)}${p.count !== undefined && p.count !== null && p.count !== "" ? ` <span class="person-pill-count">${esc(p.count)}</span>` : ""}</button>`;
       })
       .join("");
     el.querySelectorAll(".person-pill").forEach((btn) => {
@@ -4853,7 +4853,7 @@ class FamilyHubChoresCard extends HTMLElement {
     const pic = this._userPicture(uid);
     const name = this._userName(uid);
     const initial = (String(name || "?").trim().charAt(0) || "?").toUpperCase();
-    return `<span class="${cls}${pic ? " has-pic" : ""}" style="background-color:${this._userColor(uid)};${this._picStyle(pic)}">${pic ? "" : this._esc(initial)}</span>`;
+    return `<span class="${cls}${pic ? " has-pic" : ""}" style="background-color:${this._userColor(uid)};${pic ? this._picStyle(pic) : this._pillTextStyle(this._userColor(uid))}">${pic ? "" : this._esc(initial)}</span>`;
   }
   _kidTileHtml(chore, color) {
     const status = chore.status;

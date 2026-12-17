@@ -2454,6 +2454,14 @@ class FamilyHubTodoCard extends HTMLElement {
     div.textContent = s == null ? "" : String(s);
     return div.innerHTML;
   }
+  // dark text on light person colors, white on dark ones, so a name on a dark blue pill stays readable
+  _pillTextStyle(color) {
+    let c = String(color || "").trim().replace("#", "");
+    if (/^[0-9a-f]{3}$/i.test(c)) c = c.split("").map((x) => x + x).join("");
+    if (!/^[0-9a-f]{6}$/i.test(c)) return "";
+    const r = parseInt(c.slice(0, 2), 16), g = parseInt(c.slice(2, 4), 16), b = parseInt(c.slice(4, 6), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6 ? "color:#3a352c" : "color:#ffffff";
+  }
   _escAttr(s) {
     return this._esc(s).replace(/"/g, "&quot;");
   }
@@ -3863,9 +3871,9 @@ class FamilyHubTodoCard extends HTMLElement {
     const bdayHtml = bday === null ? ""
       : `<span class="kid-bday">&#127874; ${this._esc(bday === 0 ? this._t("todo.kid.birthday_today", "Happy birthday!") : bday === 1 ? this._t("todo.kid.birthday_tomorrow", "Birthday tomorrow!") : this._t("todo.kid.birthday_in", "Birthday in %n% days!", { n: String(bday) }))}</span>`;
     return `
-      <div class="kid-wishes" data-list-key="${this._escAttr(key)}" style="--kid-c:${this._escAttr(color)}">
+      <div class="kid-wishes" data-list-key="${this._escAttr(key)}" style="--kid-c:${this._escAttr(color)};--kid-fg:${this._pillTextStyle(color).replace("color:", "") || "#fff"}">
         <div class="kid-wish-top">
-          <span class="kid-wish-av${pic ? " has-pic" : ""}" style="background-color:${this._escAttr(color)};${pic ? `background-image:url('${String(pic).replace(/["'()\\\s]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0"))}')` : ""}">${pic ? "" : this._esc(initial)}</span>
+          <span class="kid-wish-av${pic ? " has-pic" : ""}" style="background-color:${this._escAttr(color)};${pic ? "" : this._pillTextStyle(color) + ";"}${pic ? `background-image:url('${String(pic).replace(/["'()\\\s]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0"))}')` : ""}">${pic ? "" : this._esc(initial)}</span>
           <h3 class="todo-column-title" data-list-key="${this._escAttr(key)}">${this._esc(listName)}</h3>
           ${bdayHtml}
           ${this._fullScreenBtnHtml(key)}
@@ -5002,7 +5010,7 @@ class FamilyHubTodoCard extends HTMLElement {
       .kid-heart-btn:active { transform: scale(0.85); }
       .kid-wish-lbl { margin-left: 4px; font-size: 12px; font-weight: 700; color: var(--fc-text-secondary); }
       .kid-wish-add { border: 3px dashed color-mix(in srgb, var(--kid-c) 70%, #8c7f6e); background: color-mix(in srgb, var(--fc-card) 60%, transparent); border-radius: 20px; min-height: 180px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font: inherit; font-size: 16px; font-weight: 800; color: var(--fc-text); cursor: pointer; }
-      .kid-wish-plus { width: 52px; height: 52px; border-radius: 50%; background: var(--kid-c); color: #fff; font-size: 32px; display: flex; align-items: center; justify-content: center; }
+      .kid-wish-plus { width: 52px; height: 52px; border-radius: 50%; background: var(--kid-c); color: var(--kid-fg, #fff); font-size: 32px; display: flex; align-items: center; justify-content: center; }
       .wishlist-item-hearts { font-size: 11px; letter-spacing: -2px; }
       :host([eink]) .kid-wishes, :host([eink]) .kid-wish { background: #fff !important; border: 3px solid #000; }
       :host([eink]) .kid-wish-ph { filter: grayscale(1); }

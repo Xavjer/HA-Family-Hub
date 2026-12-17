@@ -1155,6 +1155,14 @@ function personPictureFor(hass, settings, calendarEntity) {
   if (!pic || typeof pic !== "string") return "";
   return typeof hass.hassUrl === "function" ? hass.hassUrl(pic) : pic;
 }
+// dark text on a light person color, white on a dark one
+function faceTextColor(color) {
+  let c = String(color || "").trim().replace("#", "");
+  if (/^[0-9a-f]{3}$/i.test(c)) c = c.split("").map((x) => x + x).join("");
+  if (!/^[0-9a-f]{6}$/i.test(c)) return "#fff";
+  const r = parseInt(c.slice(0, 2), 16), g = parseInt(c.slice(2, 4), 16), b = parseInt(c.slice(4, 6), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6 ? "#3a352c" : "#fff";
+}
 function cssUrl(u) { return String(u).replace(/["'()\\\s]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")); }
 
 // -- styles -----------------------------------------------------------------------------------------------------
@@ -1524,7 +1532,7 @@ class Layer {
       const person = people.find((p) => p && p.entity === ev.cal) || {};
       const pic = personPictureFor(hass, settings, ev.cal);
       const face = pic ? `<span class="fh-ss-face" style="background-image:url('${cssUrl(pic)}')"></span>`
-        : `<span class="fh-ss-face" style="background:${esc(person.color || "#888")}">${esc(((person.name || "?").trim()[0] || "?").toUpperCase())}</span>`;
+        : `<span class="fh-ss-face" style="background:${esc(person.color || "#888")};color:${faceTextColor(person.color)}">${esc(((person.name || "?").trim()[0] || "?").toUpperCase())}</span>`;
       const day = new Date(ev.start); day.setHours(0, 0, 0, 0);
       const dd = Math.round((day - today) / 86400000);
       let when;
@@ -30171,7 +30179,7 @@ const m = this._getMealForDay(dateKey, cellDate, bi);
 if (!m || !m.name || !m.name.trim()) return "";
 const repeatIcon = m.recur === "weekly" ? "\u{1F501} " : "";
 const leftoverIcon = m.leftover ? "\u{267B}\u{FE0F} " : "";
-return `<div class="mc-pill mc-meal-pill" style="background:${m.color || "#f0e6c4"}" data-date="${dateKey}" data-block-index="${bi}">\u{1F37D}\u{FE0F} ${repeatIcon}${leftoverIcon}${m.name}</div>`;
+return `<div class="mc-pill mc-meal-pill" style="background:${m.color || "#f0e6c4"};color:${this._textColorFor(m.color || "#f0e6c4")}" data-date="${dateKey}" data-block-index="${bi}">\u{1F37D}\u{FE0F} ${repeatIcon}${leftoverIcon}${m.name}</div>`;
 })
 .join("");
 }
@@ -30396,7 +30404,7 @@ const m = this._getMealForDay(dateKey, cellDate, bi);
 if (!m || !m.name || !m.name.trim()) return "";
 const repeatIcon = m.recur === "weekly" ? "\u{1F501} " : "";
 const leftoverIcon = m.leftover ? "\u{267B}\u{FE0F} " : "";
-return `<div class="msd-item mc-meal-pill" style="background:${m.color || "#f0e6c4"}" data-date="${dateKey}" data-block-index="${bi}">\u{1F37D}\u{FE0F} ${repeatIcon}${leftoverIcon}${m.name}</div>`;
+return `<div class="msd-item mc-meal-pill" style="background:${m.color || "#f0e6c4"};color:${this._textColorFor(m.color || "#f0e6c4")}" data-date="${dateKey}" data-block-index="${bi}">\u{1F37D}\u{FE0F} ${repeatIcon}${leftoverIcon}${m.name}</div>`;
 })
 .join("");
 }
@@ -31622,7 +31630,7 @@ const m = this._getMealForDay(dateKey, dayStart, bi);
 if (!m || !m.name || !m.name.trim()) return "";
 const repeatIcon = m.recur === "weekly" ? "\u{1F501} " : "";
 const leftoverIcon = m.leftover ? "\u{267B}\u{FE0F} " : "";
-return `<div class="agenda-item mc-meal-pill" style="background:${m.color || "#f0e6c4"}" data-date="${dateKey}" data-block-index="${bi}">\u{1F37D}\u{FE0F} ${repeatIcon}${leftoverIcon}${m.name}</div>`;
+return `<div class="agenda-item mc-meal-pill" style="background:${m.color || "#f0e6c4"};color:${this._textColorFor(m.color || "#f0e6c4")}" data-date="${dateKey}" data-block-index="${bi}">\u{1F37D}\u{FE0F} ${repeatIcon}${leftoverIcon}${m.name}</div>`;
 })
 .join("");
 }
