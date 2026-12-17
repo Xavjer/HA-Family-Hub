@@ -5360,7 +5360,7 @@ backdrop-filter: blur(var(--fc-glass-blur, 0px));
 :host([eink]) .event, :host([eink]) .all-day-chip, :host([eink]) .tl-event, :host([eink]) .mc-pill { color: #000 !important; border: 2px solid #000 !important; border-radius: 4px !important; font-weight: 600; opacity: 1 !important; }
 :host([eink]) .event *, :host([eink]) .all-day-chip *, :host([eink]) .tl-event *, :host([eink]) .mc-pill * { color: #000 !important; }
 :host([eink]) .mc-pill, :host([eink]) .all-day-chip { border-width: 1.5px !important; }
-:host([eink]) .event.past, :host([eink]) .all-day-chip.past, :host([eink]) .tl-event.past, :host([eink]) .mc-pill.past { opacity: 1 !important; filter: none !important; }
+:host([eink]) .event.past, :host([eink]) .all-day-chip.past, :host([eink]) .tl-event.past, :host([eink]) .mc-pill.past, :host([eink]) .span-bar.past { opacity: 1 !important; filter: none !important; }
 :host([eink]) .event.past .summary, :host([eink]) .tl-event.past, :host([eink]) .mc-pill.past { text-decoration: line-through; text-decoration-thickness: 1px; }
 :host([eink="bw"]) .event, :host([eink="color6"]) .event, :host([eink="bw"]) .tl-event, :host([eink="color6"]) .tl-event { background: linear-gradient(90deg, transparent 0 9px, #fff 9px), var(--fh-eink-strip, linear-gradient(#000,#000)) !important; padding-left: 15px !important; }
 :host([eink="bw"]) .all-day-chip, :host([eink="color6"]) .all-day-chip, :host([eink="bw"]) .mc-pill, :host([eink="color6"]) .mc-pill { background: linear-gradient(90deg, transparent 0 6px, #fff 6px), var(--fh-eink-strip, linear-gradient(#000,#000)) !important; padding-left: 10px !important; }
@@ -5849,7 +5849,8 @@ backdrop-filter: blur(var(--fc-glass-blur, 0px));
 .month-cells { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: repeat(6, minmax(0, 1fr)); gap: 4px; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 .month-cell { background: var(--fc-card); border: 1px solid var(--fc-border); border-radius: 8px; padding: 4px; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; cursor: pointer; box-shadow: var(--fc-shadow); }
 .month-cell.today { border: 2px solid var(--fc-accent); }
-.month-cell.outside { opacity: 0.4; }
+.month-cell.outside { background: color-mix(in srgb, var(--fc-card) 50%, transparent); box-shadow: none; }
+.month-cell.outside .mc-date { opacity: 0.4; }
 .mc-date { font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 3px; flex: 0 0 auto; color: var(--fc-text); }
 .mc-events { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
 .month-cells { position: relative; }
@@ -6064,7 +6065,7 @@ backdrop-filter: blur(var(--fc-glass-blur, 0px));
    Purely visual: opacity only, cursor/pointer-events untouched, so a
    greyed-out pill is still fully tappable/interactable, same as before
    this existed. */
-.event.past, .tl-event.past, .all-day-chip.past, .mc-pill.past { opacity: 0.45; }
+.event.past, .tl-event.past, .all-day-chip.past, .mc-pill.past, .span-bar.past { opacity: 0.45; }
 .mc-pill.mc-reminder-pill { border: 2px dashed rgba(128,128,128,0.55); }
 /* small-tablet header declutter tier (a 7"
    kiosk panel like a Lenovo Smart Display is well wider than a phone, so
@@ -30111,6 +30112,7 @@ summary: e.summary,
 timeLabel: !e.allDay && e.start >= rowCells[seg.a].dayStart ? this._fmtTimeOfDay(e.start) : "",
 contPrev: e.start < rowCells[seg.a].dayStart,
 contNext: e.end > rowCells[seg.b].dayEnd,
+past: !!settings.greyOutPastEvents && e.end.getTime() <= Date.now(),
 });
 }
 lanesPerRow.push(laneEnd.length);
@@ -30191,7 +30193,7 @@ const layer = document.createElement("div");
 layer.className = "mc-span-layer";
 for (const seg of spanSegs) {
 const bar = document.createElement("div");
-bar.className = `mc-span-bar span-bar${seg.contPrev ? " span-cont-prev" : ""}${seg.contNext ? " span-cont-next" : ""}`;
+bar.className = `mc-span-bar span-bar${seg.contPrev ? " span-cont-prev" : ""}${seg.contNext ? " span-cont-next" : ""}${seg.past ? " past" : ""}`;
 bar.setAttribute("style", seg.style);
 if (seg.id) bar.dataset.eventId = seg.id;
 bar.innerHTML = `<span class="span-bar-label">${seg.timeLabel ? `<span class="span-bar-time">${seg.timeLabel}</span> ` : ""}${seg.summary}</span>`;
@@ -30841,6 +30843,7 @@ if (!entry) {
 const last = new Date(dayEv.allDay ? dayEv.end.getTime() - 86400000 : dayEv.end.getTime() - 1);
 entry = map[key] = {
 ids: {},
+end: dayEv.end,
 firstKey: this._dateKey(dayEv.start),
 lastKey: this._dateKey(last),
 allDay: dayEv.allDay,
@@ -30865,6 +30868,7 @@ const LANE_H = 24;
 const SPAN_MAX_LANES = 4;
 const spans = this._spanEvents || {};
 if (!Object.keys(spans).length || this._viewMode === "meals") return;
+const greyPast = !!this._getSettings().greyOutPastEvents;
 gridEl.querySelectorAll(".week-row").forEach((row) => {
 const cols = Array.from(row.children).filter((c) => c.classList.contains("day-col"));
 const lanes = cols.map((c) => c.querySelector(":scope > .span-lanes"));
@@ -30901,7 +30905,7 @@ layer.className = "span-layer";
 for (const seg of placed) {
 row.querySelectorAll(".span-fallback[data-span-key]").forEach((el) => { if (el.dataset.spanKey === seg.spanKey) el.classList.add("span-placed"); });
 const bar = document.createElement("div");
-bar.className = `all-day-chip span-bar${seg.contPrev ? " span-cont-prev" : ""}${seg.contNext ? " span-cont-next" : ""}`;
+bar.className = `all-day-chip span-bar${seg.contPrev ? " span-cont-prev" : ""}${seg.contNext ? " span-cont-next" : ""}${greyPast && seg.sp.end && seg.sp.end.getTime() <= Date.now() ? " past" : ""}`;
 bar.setAttribute("style", seg.sp.style);
 bar.dataset.eventId = seg.sp.ids[keys[seg.a]];
 bar.dataset.spanKey = seg.spanKey;
