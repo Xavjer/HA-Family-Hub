@@ -7614,6 +7614,9 @@ fabPosition: config.fab_position === "card" ? "card" : "dashboard",
 hideFab: config.hide_fab === true,
 // Hides the top nav bar (.week-nav: Settings/Week-Month-Day switch/Edit Meals/nav arrows/week label/Suggestions/Recipe Box/More) AND the
 hideTopBar: config.hide_top_bar === true,
+// "Fill the screen" by default; any other CSS height (1200px, 65vh, calc(100vh - 600px)) is used exactly,
+// so other cards fit below the calendar on a tall screen (see _syncHeight)
+height: typeof config.height === "string" && config.height.trim() ? config.height.trim() : null,
 // 2026.12.2.1: the Meals card (family-hub-meals-card.js) is this card locked to the Meals view - the same grid, menu editor,
 // Edit mode drag, Recipe Box, Suggestions, Templates, Grocy and + button, with the calendar-only parts hidden
 mealsOnly: config.meals_only === true,
@@ -8168,6 +8171,13 @@ const rect = this.getBoundingClientRect();
 const vv = window.visualViewport;
 const viewportHeight = vv ? vv.height : window.innerHeight;
 const viewportTop = vv ? vv.offsetTop : 0;
+if (this._usesFixedHeight()) {
+// a height from the card's config: used as it is, like the Companion card's
+if (this.style.height !== this._config.height) this.style.height = this._config.height;
+this.style.setProperty("--fh-header-offset", `${Math.max(0, Math.round(rect.top - viewportTop))}px`);
+this._syncPrivacyModeOverlayRect();
+return;
+}
 const viewportBottom = viewportTop + viewportHeight;
 // Reading the immediate parent's own rendered bottom edge (already net of ITS padding/margin
 const parentRect = this.parentElement ? this.parentElement.getBoundingClientRect() : null;
@@ -8186,6 +8196,10 @@ const headerOffset = Math.max(0, Math.round(rect.top - viewportTop));
 this.style.setProperty("--fh-header-offset", `${headerOffset}px`);
 // Keeps the Privacy Mode lock badge (a body-level element - see _ensurePrivacyModeOverlay's own comment) pinned to this card's own rect any
 this._syncPrivacyModeOverlayRect();
+}
+_usesFixedHeight() {
+const h = this._config && this._config.height;
+return !!h && !["100vh", "100dvh", "100%", "fill", "auto"].includes(h);
 }
 // Reverted the v1.159.0/v1.160.0 dynamic 6-20 row sizing (_fhEstimatedRows
 getCardSize() {
