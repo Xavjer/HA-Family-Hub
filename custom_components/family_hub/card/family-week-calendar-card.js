@@ -30153,10 +30153,9 @@ if (!greyOutPast) return false;
 if (isBeforeToday) return true;
 return e.isReminder ? e.start.getTime() <= nowMs : e.end.getTime() <= nowMs;
 };
-const shown = dayEvents.slice(0, Math.max(0, 3 - laneCount));
-const more = dayEvents.length - shown.length;
+// every pill is drawn; _fitMonthCellPills hides the ones the cell has no room for and fills in "+N more"
 let pillsHtml =
-shown
+dayEvents
 .map((e) => {
 // Each day cell is still its own independently-bordered card (see .month-cell)
 const continuesFromPrev = !e.isReminder && e.start && e.start.getTime() < dayStart.getTime();
@@ -30167,7 +30166,7 @@ const suffix = continuesToNext ? " ▸" : "";
 const mcId = this._registerMonthPillDetail(e, dateKey);
 return `<div class="mc-pill${e.isReminder ? " mc-reminder-pill" : ""}${continueClass}${isPastEvent(e) ? " past" : ""}"${mcId ? ` data-event-id="${mcId}"` : ""} style="${this._pillStyle(e)}">${e.isReminder ? (e.isChore ? "&#129529; " : "&#128276; ") : ""}${prefix}${e.summary}${suffix}</div>`;
 })
-.join("") + (more > 0 ? `<div class="mc-more">${__fhT("text.x_more", "+%0% more", {0: more}, "h")}</div>` : "");
+.join("") + `<div class="mc-more" hidden></div>`;
 // meals render BEFORE (above) events/reminders in each cell, not after
 let mealsHtml = "";
 if (settings.showMealsInMonth && !settings.mealsOwnView) {
@@ -30204,13 +30203,50 @@ return { dayNames, cellsHtml, spanSegs };
 }
 // Draws the Month bars _buildMonthCellsHtml laid out (spanSegs) over the cells of .month-cells: each row's lane slots are
 // lined up first (a holiday banner can push one cell's slots down), then every bar runs from its first to its last cell.
+// Shows as many of a month cell's pills as its height allows, and "+N more" for the rest (the cell's own height,
+// not a fixed count, so a tall screen shows more)
+_fitMonthCellPills(container) {
+if (!container || !container.isConnected) return;
+container.querySelectorAll(":scope > .month-cell > .mc-events").forEach((ev) => {
+const pills = Array.from(ev.querySelectorAll(":scope > .mc-pill:not(.mc-meal-pill)"));
+const more = ev.querySelector(":scope > .mc-more");
+pills.forEach((pl) => { pl.style.display = ""; });
+if (more) more.hidden = true;
+if (!more || !pills.length || ev.scrollHeight <= ev.clientHeight + 1) return;
+more.hidden = false;
+let hidden = 0;
+for (let k = pills.length - 1; k >= 0 && ev.scrollHeight > ev.clientHeight + 1; k--) {
+pills[k].style.display = "none";
+hidden++;
+more.innerHTML = __fhT("text.x_more", "+%0% more", {0: hidden}, "h");
+}
+// "+1 more" in place of that one event is no help: show the event itself when it fits there
+if (hidden === 1) {
+const last = pills.find((pl) => pl.style.display === "none");
+more.hidden = true;
+last.style.display = "";
+if (ev.scrollHeight > ev.clientHeight + 1) { last.style.display = "none"; more.hidden = false; }
+}
+});
+}
 _layoutMonthSpanBars(container, spanSegs) {
 (this._spanObservers || []).forEach((o) => o.disconnect());
 this._spanObservers = [];
-if (!container || !spanSegs || !spanSegs.length) return;
+if (!container) return;
+const fit = () => this._fitMonthCellPills(container);
+if (!spanSegs || !spanSegs.length) {
+fit();
+setTimeout(fit, 300);
+if (typeof ResizeObserver === "function") {
+const ro = new ResizeObserver(() => fit());
+ro.observe(container);
+this._spanObservers.push(ro);
+}
+return;
+}
 const cells = Array.from(container.children).filter((c) => c.classList.contains("month-cell"));
 const lanes = cells.map((c) => c.querySelector(":scope > .mc-span-lanes"));
-if (cells.length !== 42 || lanes.some((l) => !l)) return;
+if (cells.length !== 42 || lanes.some((l) => !l)) { fit(); return; }
 const layer = document.createElement("div");
 layer.className = "mc-span-layer";
 for (const seg of spanSegs) {
@@ -30240,6 +30276,7 @@ seg.el.style.left = `${r1.left - box.left}px`;
 seg.el.style.width = `${r2.right - r1.left}px`;
 seg.el.style.top = `${r1.top - box.top + seg.lane * 17}px`;
 }
+fit();
 };
 position();
 setTimeout(position, 300);
