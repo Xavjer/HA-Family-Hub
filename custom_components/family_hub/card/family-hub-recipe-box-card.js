@@ -2895,7 +2895,8 @@ if (!window.__familyHubTimerAlarm) {
 if (!window.__familyHubThemeCache) {
   window.__familyHubThemeCache = (function () {
     const STORAGE_PREFIX = "familyHubThemeVarsCache::";
-    const memory = new Map(); // key -> {varName: value}
+    const memory = new Map();
+    const written = new Map(); // key -> {varName: value}
 
     function get(key) {
       if (memory.has(key)) return memory.get(key);
@@ -2915,9 +2916,13 @@ if (!window.__familyHubThemeCache) {
       return null;
     }
     function set(key, vars) {
+      // runs on every Home Assistant update: an unchanged theme isn't written to the browser's storage again
+      const json = JSON.stringify(vars);
+      if (written.get(key) === json) { memory.set(key, vars); return; }
+      written.set(key, json);
       memory.set(key, vars);
       try {
-        localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(vars));
+        localStorage.setItem(STORAGE_PREFIX + key, json);
       } catch (e) {
         // Best-effort only - the in-memory copy above still helps every OTHER card mounted later in this same page load even if localStorage itself
       }

@@ -1107,6 +1107,7 @@ if (!window.__familyHubThemeCache) {
   window.__familyHubThemeCache = (function () {
     const STORAGE_PREFIX = "familyHubThemeVarsCache::";
     const memory = new Map();
+    const written = new Map();
     function get(key) {
       if (memory.has(key)) return memory.get(key);
       try {
@@ -1124,9 +1125,13 @@ if (!window.__familyHubThemeCache) {
       return null;
     }
     function set(key, vars) {
+      // runs on every Home Assistant update: an unchanged theme isn't written to the browser's storage again
+      const json = JSON.stringify(vars);
+      if (written.get(key) === json) { memory.set(key, vars); return; }
+      written.set(key, json);
       memory.set(key, vars);
       try {
-        localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(vars));
+        localStorage.setItem(STORAGE_PREFIX + key, json);
       } catch (e) {
         // Best-effort only.
       }

@@ -1989,7 +1989,8 @@ if (!window.__familyHubTimerAlarm) {
 if (!window.__familyHubThemeCache) {
   window.__familyHubThemeCache = (function () {
     const STORAGE_PREFIX = "familyHubThemeVarsCache::";
-    const memory = new Map(); // key -> {varName: value}
+    const memory = new Map();
+    const written = new Map(); // key -> {varName: value}
 
     function get(key) {
       if (memory.has(key)) return memory.get(key);
@@ -2009,9 +2010,13 @@ if (!window.__familyHubThemeCache) {
       return null;
     }
     function set(key, vars) {
+      // runs on every Home Assistant update: an unchanged theme isn't written to the browser's storage again
+      const json = JSON.stringify(vars);
+      if (written.get(key) === json) { memory.set(key, vars); return; }
+      written.set(key, json);
       memory.set(key, vars);
       try {
-        localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(vars));
+        localStorage.setItem(STORAGE_PREFIX + key, json);
       } catch (e) {
         // Best-effort only - the in-memory copy above still helps every OTHER card mounted later in this same page load even if localStorage itself
       }
@@ -2179,13 +2184,16 @@ class FamilyHubChoresCard extends HTMLElement {
     );
   }
   // the actual poll-refresh body, pulled out of _startPolling's setInterval callback so connectedCallback
+  // the 20 s background refresh: its redraws ({ quiet: true }) leave the board alone when nothing on it changed, so a wall display
+  // doesn't rebuild every column three or four times a minute for nothing
   _pollTick() {
-    this._fetchChores();
+    const quiet = { quiet: true };
+    this._fetchChores(quiet);
     this._fetchPresence();
     this._fetchTimers();
-    if (this._showRewardsColumn()) this._fetchRewardsState();
-    if (this._routinesEnabled()) this._fetchRoutines();
-    if (this._goalsInChoresEnabled()) this._fetchGoals();
+    if (this._showRewardsColumn()) this._fetchRewardsState(quiet);
+    if (this._routinesEnabled()) this._fetchRoutines(quiet);
+    if (this._goalsInChoresEnabled()) this._fetchGoals(quiet);
   }
   _startPolling() {
     if (this._interval) return;
@@ -2903,7 +2911,7 @@ class FamilyHubChoresCard extends HTMLElement {
     const days = this._presence && this._presence.away && this._presence.away[userId];
     return !!(days && days.includes(day || this._localDayKey()));
   }
-  async _fetchChores() {
+  async _fetchChores(opts) {
     try {
       const result = await this._hass.connection.sendMessagePromise({ type: "family_hub/chores/list", include_bin: true });
       const all = (result && Array.isArray(result.chores)) ? result.chores : [];
@@ -2915,13 +2923,13 @@ class FamilyHubChoresCard extends HTMLElement {
       this._binChores = [];
     }
     this._fetchDaily();
-    this._render();
+    this._render(opts);
     // a chore changed, so its place on the schedule (and its next repeats) may have too
     if (this._scheduleViewEnabled()) this._fetchSchedule();
     // 2026.11.3: whose phone Family Hub has locked (Family Link / Family Safety), for the Unlock button
     this._fetchScreen();
     // approving or finishing a chore changes stars, so the header balances follow every chore refresh
-    if (this._config && (this._config.show_stars || this._config.kid_view) && !this._showRewardsColumn()) this._fetchRewardsState();
+    if (this._config && (this._config.show_stars || this._config.kid_view) && !this._showRewardsColumn()) this._fetchRewardsState(opts);
   }
   // fetched for EVERY user, not just admins - family_hub/ permissions/get_mine is open to any authenticated household member and returns only
 
@@ -3105,7 +3113,7 @@ class FamilyHubChoresCard extends HTMLElement {
     }
   }
   // Powers the optional Rewards column (see _showRewardsColumn/ _rewardsColumnHtml below)
-  async _fetchRewardsState() {
+  async _fetchRewardsState(opts) {
     try {
       const result = await this._hass.connection.sendMessagePromise({ type: "family_hub/rewards/get_state" });
       this._balances = (result && result.balances) || {};
@@ -3113,7 +3121,7 @@ class FamilyHubChoresCard extends HTMLElement {
     } catch (e) {
       // keep whatever we had
     }
-    this._render();
+    this._render(opts);
   }
   // routinesEnabled is the per-household on/off switch for the whole Routines feature
   _routinesEnabled() {
@@ -3124,24 +3132,24 @@ class FamilyHubChoresCard extends HTMLElement {
     return !!(this._settingsCache && this._settingsCache.goalsShowInChores);
   }
   // Powers the per-person Goals block (see _goalsBlockHtml) - one flat list for the whole household, filtered client-side per person
-  async _fetchGoals() {
+  async _fetchGoals(opts) {
     try {
       const result = await this._hass.connection.sendMessagePromise({ type: "family_hub/goals/list" });
       this._goals = (result && Array.isArray(result.goals)) ? result.goals : [];
     } catch (e) {
       // keep whatever we had
     }
-    this._render();
+    this._render(opts);
   }
   // Powers the per-person Morning/Afternoon/Night accordions rendered into each user's own column (see _routinesBlockHtml)
-  async _fetchRoutines() {
+  async _fetchRoutines(opts) {
     try {
       const result = await this._hass.connection.sendMessagePromise({ type: "family_hub/routines/list" });
       this._routineItems = (result && Array.isArray(result.items)) ? result.items : [];
     } catch (e) {
       this._routineItems = [];
     }
-    this._render();
+    this._render(opts);
   }
   // choresShowRewardsColumn lives on the same schema-free Settings blob as everything else (see _fetchSettings) - opt-in/off by default
   _showRewardsColumn() {
@@ -5224,8 +5232,9 @@ class FamilyHubChoresCard extends HTMLElement {
     this._root.querySelector(".add-chore-fab").style.display = this._canManageAnyRoutines() || this._canRequestStarsAny() ? "" : "none";
   }
 
-  _render() {
+  _render(opts) {
     if (!this._root) return;
+    const quiet = !!(opts && opts.quiet);
     this._root.querySelector(".title").textContent = this._config.title;
     // kid-friendly view (kid_view in the card config) - see _renderKidView
     const kidOn = this._kidViewActive();
@@ -5253,11 +5262,12 @@ class FamilyHubChoresCard extends HTMLElement {
       ? `<div class="just-me-empty">${this._esc(this._t("chores.just_me_empty", "This card shows whoever is signed in. Sign in (or log in with your PIN) as someone in the household to see your chores."))}</div>`
       : "";
     const scheduleOn = this._scheduleViewEnabled();
+    let boardHtml;
     if (scheduleOn) {
       // the pills (and the card's people setting) narrow the schedule the same way they narrow the board
       const limited = columns.length && (shownIds.length || allColumns.length !== this._columns().length);
-      board.innerHTML = justMeNote || this._scheduleHtml(limited ? columns.map((c) => c.id) : null);
-    } else board.innerHTML = justMeNote + columns
+      boardHtml = justMeNote || this._scheduleHtml(limited ? columns.map((c) => c.id) : null);
+    } else boardHtml = justMeNote + columns
       .map((col) => {
         // Excludes anything now sitting in the dedicated Waiting to Recur column (see _isWaitingToRecur)
         const allItems = this._chores.filter((c) => c.assigned_to === col.id && !this._isWaitingToRecur(c));
@@ -5291,8 +5301,12 @@ class FamilyHubChoresCard extends HTMLElement {
         `;
       })
       .join("") + (showWaitingColumn ? this._waitingToRecurColumnHtml() : "") + (this._showRewardsColumn() ? this._rewardsColumnHtml() : "");
+    // a background refresh that found nothing new keeps the columns as they are (no rebuild, no layout, open accordions stay open)
+    const boardUnchanged = quiet && boardHtml === this._lastBoardHtml && board.childElementCount > 0;
+    if (!boardUnchanged) board.innerHTML = boardHtml;
+    this._lastBoardHtml = boardHtml;
 
-    if (this._canAssign() && !scheduleOn) this._attachDragHandlers();
+    if (!boardUnchanged && this._canAssign() && !scheduleOn) this._attachDragHandlers();
     // Was plain _canAssign() - broadened to _canManageAnyRoutines()
     this._root.querySelector(".add-chore-fab").style.display = this._canManageAnyRoutines() || this._canRequestStarsAny() ? "" : "none";
     const dailyBtn = this._root.querySelector(".daily-chores-btn");
@@ -5338,6 +5352,8 @@ class FamilyHubChoresCard extends HTMLElement {
     if (!single) return;
     const cols = Array.from(board.querySelectorAll(":scope > .chore-column"));
     if (!cols.length) return;
+    // a background refresh can keep the columns from last time (see _render), so the arrows and dots are put in fresh, not added again
+    board.querySelectorAll(".single-col-arrow, .single-col-dots").forEach((el) => el.remove());
     // _singleColId is only set when someone moves, so the first render (before people load) doesn't pin the Chore Bin
     let idx = cols.findIndex((c) => c.dataset.colId === this._singleColId);
     if (idx === -1) idx = 0;

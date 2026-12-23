@@ -1580,7 +1580,8 @@ if (!window.__familyHubTimerAlarm) {
 if (!window.__familyHubThemeCache) {
   window.__familyHubThemeCache = (function () {
     const STORAGE_PREFIX = "familyHubThemeVarsCache::";
-    const memory = new Map(); // key -> {varName: value}
+    const memory = new Map();
+    const written = new Map(); // key -> {varName: value}
 
     function get(key) {
       if (memory.has(key)) return memory.get(key);
@@ -1600,9 +1601,13 @@ if (!window.__familyHubThemeCache) {
       return null;
     }
     function set(key, vars) {
+      // runs on every Home Assistant update: an unchanged theme isn't written to the browser's storage again
+      const json = JSON.stringify(vars);
+      if (written.get(key) === json) { memory.set(key, vars); return; }
+      written.set(key, json);
       memory.set(key, vars);
       try {
-        localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(vars));
+        localStorage.setItem(STORAGE_PREFIX + key, json);
       } catch (e) {
         // Best-effort only - the in-memory copy above still helps every OTHER card mounted later in this same page load even if localStorage itself
       }
@@ -2156,14 +2161,17 @@ class FamilyHubTodoCard extends HTMLElement {
   _startPolling() {
     if (this._interval) return;
     // Same 20s cadence as Chores/Goals - a to-do/shopping list is exactly the kind of thing someone else in the household
-    this._interval = setInterval(() => this._fetchAllLists(), 20 * 1000);
+    // a background check now: Home Assistant pushes list changes as they happen (_syncTodoSubscriptions), this only catches Grocy and
+    // wish-list rewards, and it redraws only when something changed
+    this._interval = setInterval(() => this._fetchAllLists({ quiet: true }), 20 * 1000);
   }
   connectedCallback() {
     if (window.__familyHubEink) window.__familyHubEink.attach(this, Object.assign({}, { css: this.constructor.EINK_CSS || "" }));
     if (window.__familyHubModalScroll) window.__familyHubModalScroll.watch(this);
     if (this._hass && !this._interval) {
-      if (this._firstLoadPromise) this._firstLoadPromise.then(() => this.isConnected && this._startPolling());
-      else this._startPolling();
+      // back on the page (e.g. after a view switch): follow the lists live again
+      if (this._firstLoadPromise) this._firstLoadPromise.then(() => { if (this.isConnected) { this._startPolling(); this._syncTodoSubscriptions(); } });
+      else { this._startPolling(); this._syncTodoSubscriptions(); }
     }
     this._registerFabCoordinator();
     // re-join the shared kiosk session too, not just the FAB coordinator - Root cause: _registerKioskSession() was only ever called once
@@ -2189,6 +2197,7 @@ class FamilyHubTodoCard extends HTMLElement {
     if (this._slUnsub) { try { this._slUnsub(); } catch (e) { /* gone */ } this._slUnsub = null; }
     if (this._interval) clearInterval(this._interval);
     this._interval = null;
+    this._unsubscribeTodoLists();
     if (window.__familyHubFabCoordinator) window.__familyHubFabCoordinator.unregisterClient(this);
     if (window.__familyHubKioskSession) window.__familyHubKioskSession.unregisterClient(this);
     if (this._todoCardHeightInterval) {
@@ -2562,7 +2571,7 @@ class FamilyHubTodoCard extends HTMLElement {
       this._grocyLists = [];
     }
   }
-  async _fetchAllLists() {
+  async _fetchAllLists(opts) {
     if (!this._hass) return;
     // Grocy's own list-of-lists first (it drives which Grocy columns even
     // exist this render), THEN every list's items in parallel.
@@ -2580,8 +2589,42 @@ class FamilyHubTodoCard extends HTMLElement {
     // refreshed on every poll tick too (not just first load) so a reward-tied wish-list item notices when its reward was redeemed straight from
     if (this._hasAnyWishlist()) fetches.push(this._fetchRewardsCatalog());
     await Promise.all(fetches);
-    this._render();
+    this._render(opts);
     this._wooliesLoad();
+    this._syncTodoSubscriptions(descriptors);
+  }
+  // Live updates: Home Assistant sends a list's items again whenever they change (todo/item/subscribe), e.g. an item added in the
+  // Bring! app shows up as soon as Home Assistant has it, not at the next 20 s poll. One subscription per todo.* list on this card.
+  _syncTodoSubscriptions(descriptors) {
+    if (!this._hass || !this._hass.connection || !this.isConnected) return;
+    if (!this._todoSubs) this._todoSubs = {};
+    const wanted = new Set((descriptors || this._listDescriptors()).filter((d) => d.kind !== "grocy" && d.entity).map((d) => d.entity));
+    Object.keys(this._todoSubs).forEach((entity) => {
+      if (wanted.has(entity)) return;
+      Promise.resolve(this._todoSubs[entity]).then((unsub) => { try { unsub && unsub(); } catch (e) {} });
+      delete this._todoSubs[entity];
+    });
+    wanted.forEach((entity) => {
+      if (this._todoSubs[entity]) return;
+      this._todoSubs[entity] = this._hass.connection.subscribeMessage((msg) => {
+        if (!msg || !Array.isArray(msg.items)) return;
+        let changed = false;
+        this._listDescriptors().forEach((d) => {
+          if (d.kind === "grocy" || d.entity !== entity) return;
+          this._lists[d.key] = { items: msg.items };
+          changed = true;
+        });
+        if (changed) this._render({ quiet: true });
+      }, { type: "todo/item/subscribe", entity_id: entity }).catch(() => {
+        // that list can't be followed live (gone or not a to-do list): the 20 s check still covers it
+        delete this._todoSubs[entity];
+        return null;
+      });
+    });
+  }
+  _unsubscribeTodoLists() {
+    Object.values(this._todoSubs || {}).forEach((p) => Promise.resolve(p).then((unsub) => { try { unsub && unsub(); } catch (e) {} }));
+    this._todoSubs = {};
   }
   _listName(descriptor) {
     if (descriptor.kind === "grocy") return descriptor.name || `Grocy list #${descriptor.listId}`;
@@ -3930,10 +3973,14 @@ class FamilyHubTodoCard extends HTMLElement {
     }
     return !!e.target.closest(".kid-wishes");
   }
-  _render() {
+  _render(opts) {
     if (!this._root) return;
     const board = this._root.querySelector(".board");
-    board.innerHTML = this._boardHtml();
+    const boardHtml = this._boardHtml();
+    // a background refresh that found nothing new leaves the lists alone (no rebuild, no layout)
+    const boardUnchanged = !!(opts && opts.quiet) && boardHtml === this._lastBoardHtml && board.childElementCount > 0;
+    if (!boardUnchanged) board.innerHTML = boardHtml;
+    this._lastBoardHtml = boardHtml;
     // the full-screen list (closed by its ✕, a tap outside, or Back - any of which drops the "open" class)
     const fullOverlay = this._root.querySelector(".list-full-modal");
     if (fullOverlay) {
